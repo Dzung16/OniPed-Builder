@@ -4,8 +4,8 @@ $ProgressPreference = 'SilentlyContinue'
 # Check source
 New-Item -ItemType Directory -Force ped-output | Out-Null
 # Reassemble upload parts byte-for-byte; validate both archive and GLB.
-$archive = Join-Path (Get-Location).Path 'ped-input/BH4L_Optimized_Input.zip'
-$parts = @('ped-input/BH4L_Input.part01','ped-input/BH4L_Input.part02')
+$archive = Join-Path (Get-Location).Path 'ped-input/BH4L_V2_Optimized_Input.zip'
+$parts = @('ped-input/BH4L_V2_Input.part01','ped-input/BH4L_V2_Input.part02')
 foreach ($part in $parts) { if (!(Test-Path -LiteralPath $part -PathType Leaf)) { throw "Missing input part: $part" } }
 $stream = [System.IO.File]::Create($archive)
 try {
@@ -14,11 +14,11 @@ try {
         try { $inputStream.CopyTo($stream) } finally { $inputStream.Dispose() }
     }
 } finally { $stream.Dispose() }
-if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '0659945517E698A9FABFE4467006623FBEC8CCA7D803641418AFA51D0EEEBEC5') { throw 'Input ZIP checksum mismatch' }
-Expand-Archive -LiteralPath ped-input/BH4L_Optimized_Input.zip -DestinationPath ped-input -Force
+if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '234CE8449CDAF83B7A0CF0EFE5A7E4106081C3971FAC98441E758137CFDC271B') { throw 'Input ZIP checksum mismatch' }
+Expand-Archive -LiteralPath ped-input/BH4L_V2_Optimized_Input.zip -DestinationPath ped-input -Force
 if (!(Test-Path ped-input/BH4L.glb)) { throw "Input archive missing BH4L.glb" }
 $sourceHash = (Get-FileHash ped-input/BH4L.glb -Algorithm SHA256).Hash
-if ($sourceHash -ne '6FAB66768CE69E3AF8CCE980F34F1AEAEAC06206F27ECB54DD4EE74F8008B032') { throw 'Source GLB checksum mismatch' }
+if ($sourceHash -ne '24B20C688E6DA7B4DFC6513DEFABB5870BF0BEF61AC9257F2FE7862E4CFE19DD') { throw 'Source GLB checksum mismatch' }
 Write-Host "Input SHA256: $sourceHash"
 
 # Install pinned tools
