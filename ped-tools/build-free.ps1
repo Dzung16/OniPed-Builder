@@ -3,11 +3,22 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 # Check source
 New-Item -ItemType Directory -Force ped-output | Out-Null
-if (!(Test-Path ped-input/OniPed_Optimized_Input.zip)) { throw "Upload ped-input/OniPed_Optimized_Input.zip first" }
-Expand-Archive -LiteralPath ped-input/OniPed_Optimized_Input.zip -DestinationPath ped-input -Force
-if (!(Test-Path ped-input/OniPed.glb)) { throw "Input archive missing OniPed.glb" }
-$sourceHash = (Get-FileHash ped-input/OniPed.glb -Algorithm SHA256).Hash
-if ($sourceHash -ne 'CE896E6C2E796F35E3273E9913A8E13F376E09630EEBA0BA0B08B7524F87AACC') { throw 'Source GLB checksum mismatch' }
+# Reassemble upload parts byte-for-byte; validate both archive and GLB.
+$archive = Join-Path (Get-Location).Path 'ped-input/BH4L_V3_Input.zip'
+$parts = @('ped-input/BH4L_V3_Input.part01','ped-input/BH4L_V3_Input.part02','ped-input/BH4L_V3_Input.part03')
+foreach ($part in $parts) { if (!(Test-Path -LiteralPath $part -PathType Leaf)) { throw "Missing input part: $part" } }
+$stream = [System.IO.File]::Create($archive)
+try {
+    foreach ($part in $parts) {
+        $inputStream = [System.IO.File]::OpenRead((Resolve-Path -LiteralPath $part).Path)
+        try { $inputStream.CopyTo($stream) } finally { $inputStream.Dispose() }
+    }
+} finally { $stream.Dispose() }
+if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '89B7EA43B651050DBA780E0180E1DB4D49D2B2C34CD909440DA83EA654DEE03F') { throw 'Input ZIP checksum mismatch' }
+Expand-Archive -LiteralPath ped-input/BH4L_V3_Input.zip -DestinationPath ped-input -Force
+if (!(Test-Path ped-input/BH4L.glb)) { throw "Input archive missing BH4L.glb" }
+$sourceHash = (Get-FileHash ped-input/BH4L.glb -Algorithm SHA256).Hash
+if ($sourceHash -ne '51254D846E8330ACB1FFB72441E65B93A5C0036BA05B65DEE78578052AD505E9') { throw 'Source GLB checksum mismatch' }
 Write-Host "Input SHA256: $sourceHash"
 
 # Install pinned tools
@@ -34,7 +45,7 @@ $env:CI = "true"
 import os, sys, json, pathlib, traceback
 import bpy, addon_utils
 out = pathlib.Path("ped-output").resolve()
-src = pathlib.Path("ped-input/OniPed.glb").resolve()
+src = pathlib.Path("ped-input/BH4L.glb").resolve()
 sys.path.insert(0, os.environ["PED_ADDONS"])
 try:
     print("STAGE: enable Sollumz", flush=True)
@@ -86,7 +97,7 @@ try:
         settings.merge_mh = False
         settings.detail_fingers = True
         settings.hand_template = True
-        (out / "rig_settings_oniped.json").write_text(json.dumps({
+        (out / "rig_settings_bh4l.json").write_text(json.dumps({
             "engine":settings.engine, "ref_body":settings.ref_body,
             "merge_roll":settings.merge_roll, "merge_mh":settings.merge_mh,
             "detail_fingers":settings.detail_fingers,
@@ -95,7 +106,7 @@ try:
             "game_tested":False}, indent=2), encoding="utf-8")
         meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
         if len(meshes) != 1:
-            raise RuntimeError("Expected single source mesh for OniPed")
+            raise RuntimeError("Expected single source mesh for BH4L")
         obj = meshes[0]
         if not obj.data.uv_layers:
             raise RuntimeError("Missing source UV")
@@ -212,14 +223,14 @@ try:
         return arm
     sollumz_setup._export_armature = fixed_export
     print("STAGE: run model conversion", flush=True)
-    report = run(dict(src=str(src), out=str(out), ped="oniped", rig="mp_m", mode="ADDON", tex="YTD", height="1.80"))
+    report = run(dict(src=str(src), out=str(out), ped="bh4l", rig="mp_m", mode="ADDON", tex="YTD", height="1.80"))
     if not (out / "hand_weight_report.json").is_file():
         raise RuntimeError("Hand weight audit did not run")
     if not report.get("ok"):
         raise RuntimeError("Muto batch failed: " + json.dumps(report))
-    res = out / "mpr_oniped"
+    res = out / "mpr_bh4l"
     for ext in ("ydd", "yft", "ytd", "ymt"):
-        p = res / "stream" / ("oniped." + ext)
+        p = res / "stream" / ("bh4l." + ext)
         if not p.is_file() or p.stat().st_size < 16:
             raise RuntimeError("Missing/invalid: " + str(p))
         with p.open("rb") as f:
@@ -228,10 +239,10 @@ try:
             raise RuntimeError("Not a Legacy RSC7 resource: " + str(p))
     if not (res / "peds.meta").is_file():
         raise RuntimeError("Missing peds.meta")
-    verified={ext:native_skeleton(res/"stream"/("oniped."+ext)) for ext in ("ydd","yft")}
+    verified={ext:native_skeleton(res/"stream"/("bh4l."+ext)) for ext in ("ydd","yft")}
     if verified["ydd"]!=verified["yft"]: raise RuntimeError("Native YDD/YFT skeleton mismatch")
     for ext in ("ytd","ymt"):
-        blob=(res/"stream"/("oniped."+ext)).read_bytes()
+        blob=(res/"stream"/("bh4l."+ext)).read_bytes()
         if blob[:4]==b"RSC7":
             dec=zlib.decompressobj(-15);dec.decompress(blob[16:]);dec.flush()
             if not dec.eof or dec.unused_data or dec.unconsumed_tail: raise RuntimeError("Incomplete "+ext)
@@ -278,6 +289,6 @@ if (!$py) { throw 'Bundled Python not found' }
 $packer = Join-Path $env:TEMP 'Pack2SP'
 Invoke-PedGit -GitArgs @('clone','https://github.com/enart2000/Pack2SP.git',$packer)
 Invoke-PedGit -GitArgs @('-C',$packer,'checkout','89de76d39eaf2da983b41f27ae3978c5364f2a32')
-& $py.FullName ped-tools/pack_story.py --resource ped-output/mpr_oniped --output ped-output/story --packer $packer --name oniped --order 30
+& $py.FullName ped-tools/pack_story.py --resource ped-output/mpr_bh4l --output ped-output/story --packer $packer --name bh4l --order 31
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if (Test-Path (Join-Path $packer 'LICENSE')) { Copy-Item (Join-Path $packer 'LICENSE') ped-output/story/Pack2SP-LICENSE.txt }
