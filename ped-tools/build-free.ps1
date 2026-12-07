@@ -1,3 +1,4 @@
+. (Join-Path $PSScriptRoot 'native-process.ps1')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 # Check source
@@ -22,10 +23,8 @@ if (!$bl) { throw 'Blender not found' }
 $env:BLENDER_EXE = $bl
 $addons = Join-Path $root 'addons'
 New-Item -ItemType Directory -Force $addons | Out-Null
-git clone --depth 1 --branch v2.9.1 https://github.com/Sollumz/Sollumz.git (Join-Path $addons 'Sollumz')
-if ($LASTEXITCODE -ne 0) { throw 'Sollumz clone failed' }
-git clone --depth 1 --branch v0.3.2 https://github.com/B7Kompirine/muto-ped-rig.git (Join-Path $addons 'muto_ped_rig')
-if ($LASTEXITCODE -ne 0) { throw 'Muto clone failed' }
+Invoke-PedGit -GitArgs @('clone','--depth','1','--branch','v2.9.1','https://github.com/Sollumz/Sollumz.git',(Join-Path $addons 'Sollumz'))
+Invoke-PedGit -GitArgs @('clone','--depth','1','--branch','v0.3.2','https://github.com/B7Kompirine/muto-ped-rig.git',(Join-Path $addons 'muto_ped_rig'))
 $env:PED_ADDONS = $addons
 $env:BLENDER_USER_SCRIPTS = $root
 $env:CI = "true"
@@ -277,10 +276,8 @@ if (!$report.ok) { throw 'Blender reported unsuccessful conversion' }
 $py = Get-ChildItem (Split-Path $env:BLENDER_EXE) -Recurse -Filter python.exe | Select-Object -First 1
 if (!$py) { throw 'Bundled Python not found' }
 $packer = Join-Path $env:TEMP 'Pack2SP'
-git clone https://github.com/enart2000/Pack2SP.git $packer
-if ($LASTEXITCODE -ne 0) { throw 'RPF packer clone failed' }
-git -C $packer checkout 89de76d39eaf2da983b41f27ae3978c5364f2a32
-if ($LASTEXITCODE -ne 0) { throw 'RPF packer checkout failed' }
+Invoke-PedGit -GitArgs @('clone','https://github.com/enart2000/Pack2SP.git',$packer)
+Invoke-PedGit -GitArgs @('-C',$packer,'checkout','89de76d39eaf2da983b41f27ae3978c5364f2a32')
 & $py.FullName ped-tools/pack_story.py --resource ped-output/mpr_oniped --output ped-output/story --packer $packer --name oniped --order 30
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if (Test-Path (Join-Path $packer 'LICENSE')) { Copy-Item (Join-Path $packer 'LICENSE') ped-output/story/Pack2SP-LICENSE.txt }

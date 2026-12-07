@@ -16,6 +16,7 @@ build_script:
   - ps: |
       $ErrorActionPreference = 'Stop'
       $ProgressPreference = 'SilentlyContinue'
+      . ./ped-tools/native-process.ps1
       $report = Get-Content ped-output/batch_report.json -Raw | ConvertFrom-Json
       if (!$report.ok) { throw "Ped conversion report is unsuccessful" }
       foreach ($ext in @('ydd','yft','ytd','ymt')) {
@@ -27,10 +28,8 @@ build_script:
       if (!(Test-Path $dlc) -or !(Test-Path ped-output/story/pack_report.json)) {
         Write-Host 'DLC was not produced by conversion step; packing now'
         $packer = Join-Path $env:TEMP 'dyza-pack-stage'
-        git clone https://github.com/enart2000/Pack2SP.git $packer
-        if ($LASTEXITCODE -ne 0) { throw 'RPF packer clone failed' }
-        git -C $packer checkout 89de76d39eaf2da983b41f27ae3978c5364f2a32
-        if ($LASTEXITCODE -ne 0) { throw 'RPF packer checkout failed' }
+        Invoke-PedGit -GitArgs @('clone','https://github.com/enart2000/Pack2SP.git',$packer)
+        Invoke-PedGit -GitArgs @('-C',$packer,'checkout','89de76d39eaf2da983b41f27ae3978c5364f2a32')
         $py = Get-ChildItem (Join-Path $env:TEMP 'dyzaped') -Recurse -Filter python.exe | Select-Object -First 1
         if (!$py) { throw 'Blender Python not found' }
         & $py.FullName ped-tools/pack_story.py --resource ped-output/mpr_oniped --output ped-output/story --packer $packer --name oniped --order 30
