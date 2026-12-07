@@ -223,6 +223,11 @@ try:
         return arm
     sollumz_setup._export_armature = fixed_export
     print("STAGE: run model conversion", flush=True)
+    sys.path.insert(0, str(pathlib.Path("ped-tools").resolve()))
+    from slim_shark import prepare
+    slim_src = pathlib.Path(os.environ["TEMP"]) / "SharkPed_V2_Slim.glb"
+    print("SHARKPED V2 geometry audit", prepare(src, slim_src, out / "slim_geometry_report.json"), flush=True)
+    src = slim_src
     report = run(dict(src=str(src), out=str(out), ped="sharkped", rig="mp_m", mode="ADDON", tex="YTD", height="1.80"))
     if not (out / "hand_weight_report.json").is_file():
         raise RuntimeError("Hand weight audit did not run")

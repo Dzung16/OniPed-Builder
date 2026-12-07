@@ -1,4 +1,4 @@
-version: 'SharkPed-{build}'
+version: 'SharkPed-V2-{build}'
 image: Visual Studio 2022
 platform: x64
 branches:
@@ -45,16 +45,16 @@ build_script:
       Copy-Item $dlc ped-output/dlc.rpf -Force
       $py = Get-ChildItem (Join-Path $env:TEMP 'dyzaped') -Recurse -Filter python.exe | Select-Object -First 1
       if (!$py) { throw 'Blender Python missing' }
-      & $py.FullName -c "import zipfile,pathlib; p=pathlib.Path('ped-output'); z=zipfile.ZipFile(p/'SharkPed.zip','w',zipfile.ZIP_DEFLATED); z.write(p/'story/sharkped/dlc.rpf','sharkped/dlc.rpf'); z.close(); z=zipfile.ZipFile(p/'SharkPed.zip'); assert z.testzip() is None and z.namelist()==['sharkped/dlc.rpf']; z.close()"
+      & $py.FullName -c "import zipfile,pathlib; p=pathlib.Path('ped-output'); z=zipfile.ZipFile(p/'SharkPed_V2.zip','w',zipfile.ZIP_DEFLATED); z.write(p/'story/sharkped/dlc.rpf','sharkped/dlc.rpf'); z.close(); z=zipfile.ZipFile(p/'SharkPed_V2.zip'); assert z.testzip() is None and z.namelist()==['sharkped/dlc.rpf']; z.close()"
       if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      if (!(Test-Path ped-output/SharkPed.zip)) { throw 'ZIP missing' }
+      if (!(Test-Path ped-output/SharkPed_V2.zip)) { throw 'ZIP missing' }
       Write-Host "DLC and ZIP created, game compatibility not tested"
 test: off
 artifacts:
-  - path: ped-output\SharkPed.zip
-    name: SharkPed
+  - path: ped-output\SharkPed_V2.zip
+    name: SharkPed-V2
   - path: ped-output
-    name: SharkPed-diagnostics
+    name: SharkPed-V2-diagnostics
 on_failure:
   - ps: |
       if (Test-Path ped-output) {
