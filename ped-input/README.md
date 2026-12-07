@@ -1,2 +1,2 @@
-# OniPed input
-Upload only `OniPed_Optimized_Input.zip` here. It must contain the original optimized `OniPed.glb` matching the SHA-256 checked by the builder. Public repository contents and build artifacts may be downloaded by anyone; only upload assets you have permission to publish.
+# UrbanPed input
+Upload UrbanPed_Input.zip (23,845,510 bytes) to this directory on branch urbanped. CI checks ZIP and original GLB SHA256. Source textures remain 2K, exported texture resolution depends on exporter. Spawn urbanped. Public repository: upload only assets you have permission to publish.
