@@ -1,0 +1,65 @@
+version: 'OniPed-{build}'
+image: Visual Studio 2022
+platform: x64
+branches:
+  only:
+    - main
+skip_tags: true
+skip_branch_with_pr: true
+clone_depth: 1
+build_script:
+  - ps: |
+      $ErrorActionPreference = 'Stop'
+      if ($env:APPVEYOR_REPO_BRANCH -ne 'main') { throw 'Wrong branch' }
+      & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ped-tools/build-free.ps1
+      if ($LASTEXITCODE -ne 0) { throw "Ped conversion failed: $LASTEXITCODE" }
+  - ps: |
+      $ErrorActionPreference = 'Stop'
+      $ProgressPreference = 'SilentlyContinue'
+      $report = Get-Content ped-output/batch_report.json -Raw | ConvertFrom-Json
+      if (!$report.ok) { throw "Ped conversion report is unsuccessful" }
+      foreach ($ext in @('ydd','yft','ytd','ymt')) {
+        $asset = "ped-output/mpr_oniped/stream/oniped.$ext"
+        if (!(Test-Path $asset) -or (Get-Item $asset).Length -lt 16) { throw "Missing or truncated asset: $asset" }
+      }
+      if (!(Test-Path ped-output/mpr_oniped/peds.meta)) { throw "Missing peds.meta" }
+      $dlc = 'ped-output/story/oniped/dlc.rpf'
+      if (!(Test-Path $dlc) -or !(Test-Path ped-output/story/pack_report.json)) {
+        Write-Host 'DLC was not produced by conversion step; packing now'
+        $packer = Join-Path $env:TEMP 'dyza-pack-stage'
+        git clone https://github.com/enart2000/Pack2SP.git $packer
+        if ($LASTEXITCODE -ne 0) { throw 'RPF packer clone failed' }
+        git -C $packer checkout 89de76d39eaf2da983b41f27ae3978c5364f2a32
+        if ($LASTEXITCODE -ne 0) { throw 'RPF packer checkout failed' }
+        $py = Get-ChildItem (Join-Path $env:TEMP 'dyzaped') -Recurse -Filter python.exe | Select-Object -First 1
+        if (!$py) { throw 'Blender Python not found' }
+        & $py.FullName ped-tools/pack_story.py --resource ped-output/mpr_oniped --output ped-output/story --packer $packer --name oniped --order 30
+        if ($LASTEXITCODE -ne 0) { throw "RPF packaging failed: $LASTEXITCODE" }
+        if (Test-Path (Join-Path $packer 'LICENSE')) { Copy-Item (Join-Path $packer 'LICENSE') ped-output/story/Pack2SP-LICENSE.txt }
+      }
+      if (!(Test-Path $dlc) -or (Get-Item $dlc).Length -lt 512) { throw 'DLC archive missing or empty' }
+      $pack = Get-Content ped-output/story/pack_report.json -Raw | ConvertFrom-Json
+      if ($pack.status -ne 'archive_structure_verified') { throw 'DLC verification failed' }
+      $actual = (Get-FileHash $dlc -Algorithm SHA256).Hash
+      if ($actual -ne $pack.archive_sha256) { throw 'DLC checksum mismatch' }
+      if (!(Test-Path ped-output/native_skeleton_verification.json)) { throw "Missing native skeleton verification" }
+      Copy-Item $dlc ped-output/dlc.rpf -Force
+      $py = Get-ChildItem (Join-Path $env:TEMP 'dyzaped') -Recurse -Filter python.exe | Select-Object -First 1
+      if (!$py) { throw 'Blender Python missing' }
+      & $py.FullName -c "import zipfile,pathlib; p=pathlib.Path('ped-output'); z=zipfile.ZipFile(p/'OniPed.zip','w',zipfile.ZIP_DEFLATED); z.write(p/'story/oniped/dlc.rpf','oniped/dlc.rpf'); z.close(); z=zipfile.ZipFile(p/'OniPed.zip'); assert z.testzip() is None and z.namelist()==['oniped/dlc.rpf']; z.close()"
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      if (!(Test-Path ped-output/OniPed.zip)) { throw 'ZIP missing' }
+      Write-Host "DLC and ZIP created, game compatibility not tested"
+test: off
+artifacts:
+  - path: ped-output\OniPed.zip
+    name: OniPed
+  - path: ped-output
+    name: OniPed-diagnostics
+on_failure:
+  - ps: |
+      if (Test-Path ped-output) {
+        Get-ChildItem ped-output -File | Where-Object { $_.Extension -in @('.log','.txt','.json') } | ForEach-Object {
+          Push-AppveyorArtifact $_.FullName -FileName $_.Name
+        }
+      }
