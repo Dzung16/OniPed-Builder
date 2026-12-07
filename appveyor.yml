@@ -1,16 +1,16 @@
-version: 'OniPed-{build}'
+version: 'BH4L-{build}'
 image: Visual Studio 2022
 platform: x64
 branches:
   only:
-    - main
+    - bh4l
 skip_tags: true
 skip_branch_with_pr: true
 clone_depth: 1
 build_script:
   - ps: |
       $ErrorActionPreference = 'Stop'
-      if ($env:APPVEYOR_REPO_BRANCH -ne 'main') { throw 'Wrong branch' }
+      if ($env:APPVEYOR_REPO_BRANCH -ne 'bh4l') { throw 'Wrong branch' }
       & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ped-tools/build-free.ps1
       if ($LASTEXITCODE -ne 0) { throw "Ped conversion failed: $LASTEXITCODE" }
   - ps: |
@@ -20,11 +20,11 @@ build_script:
       $report = Get-Content ped-output/batch_report.json -Raw | ConvertFrom-Json
       if (!$report.ok) { throw "Ped conversion report is unsuccessful" }
       foreach ($ext in @('ydd','yft','ytd','ymt')) {
-        $asset = "ped-output/mpr_oniped/stream/oniped.$ext"
+        $asset = "ped-output/mpr_bh4l/stream/bh4l.$ext"
         if (!(Test-Path $asset) -or (Get-Item $asset).Length -lt 16) { throw "Missing or truncated asset: $asset" }
       }
-      if (!(Test-Path ped-output/mpr_oniped/peds.meta)) { throw "Missing peds.meta" }
-      $dlc = 'ped-output/story/oniped/dlc.rpf'
+      if (!(Test-Path ped-output/mpr_bh4l/peds.meta)) { throw "Missing peds.meta" }
+      $dlc = 'ped-output/story/bh4l/dlc.rpf'
       if (!(Test-Path $dlc) -or !(Test-Path ped-output/story/pack_report.json)) {
         Write-Host 'DLC was not produced by conversion step; packing now'
         $packer = Join-Path $env:TEMP 'dyza-pack-stage'
@@ -32,7 +32,7 @@ build_script:
         Invoke-PedGit -GitArgs @('-C',$packer,'checkout','89de76d39eaf2da983b41f27ae3978c5364f2a32')
         $py = Get-ChildItem (Join-Path $env:TEMP 'dyzaped') -Recurse -Filter python.exe | Select-Object -First 1
         if (!$py) { throw 'Blender Python not found' }
-        & $py.FullName ped-tools/pack_story.py --resource ped-output/mpr_oniped --output ped-output/story --packer $packer --name oniped --order 30
+        & $py.FullName ped-tools/pack_story.py --resource ped-output/mpr_bh4l --output ped-output/story --packer $packer --name bh4l --order 31
         if ($LASTEXITCODE -ne 0) { throw "RPF packaging failed: $LASTEXITCODE" }
         if (Test-Path (Join-Path $packer 'LICENSE')) { Copy-Item (Join-Path $packer 'LICENSE') ped-output/story/Pack2SP-LICENSE.txt }
       }
@@ -45,16 +45,16 @@ build_script:
       Copy-Item $dlc ped-output/dlc.rpf -Force
       $py = Get-ChildItem (Join-Path $env:TEMP 'dyzaped') -Recurse -Filter python.exe | Select-Object -First 1
       if (!$py) { throw 'Blender Python missing' }
-      & $py.FullName -c "import zipfile,pathlib; p=pathlib.Path('ped-output'); z=zipfile.ZipFile(p/'OniPed.zip','w',zipfile.ZIP_DEFLATED); z.write(p/'story/oniped/dlc.rpf','oniped/dlc.rpf'); z.close(); z=zipfile.ZipFile(p/'OniPed.zip'); assert z.testzip() is None and z.namelist()==['oniped/dlc.rpf']; z.close()"
+      & $py.FullName -c "import zipfile,pathlib; p=pathlib.Path('ped-output'); z=zipfile.ZipFile(p/'BH4L.zip','w',zipfile.ZIP_DEFLATED); z.write(p/'story/bh4l/dlc.rpf','bh4l/dlc.rpf'); z.close(); z=zipfile.ZipFile(p/'BH4L.zip'); assert z.testzip() is None and z.namelist()==['bh4l/dlc.rpf']; z.close()"
       if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      if (!(Test-Path ped-output/OniPed.zip)) { throw 'ZIP missing' }
+      if (!(Test-Path ped-output/BH4L.zip)) { throw 'ZIP missing' }
       Write-Host "DLC and ZIP created, game compatibility not tested"
 test: off
 artifacts:
-  - path: ped-output\OniPed.zip
-    name: OniPed
+  - path: ped-output\BH4L.zip
+    name: BH4L
   - path: ped-output
-    name: OniPed-diagnostics
+    name: BH4L-diagnostics
 on_failure:
   - ps: |
       if (Test-Path ped-output) {
