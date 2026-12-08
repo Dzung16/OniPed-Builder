@@ -1,2 +1,2 @@
-# OniPed input
-Upload only `OniPed_Optimized_Input.zip` here. It must contain the original optimized `OniPed.glb` matching the SHA-256 checked by the builder. Public repository contents and build artifacts may be downloaded by anyone; only upload assets you have permission to publish.
+# PufferPed V2 input
+Upload both PufferPed_V2_Input.part01 (19089124 bytes) and .part02 (19089123 bytes) together to this directory on branch pufferped-v2. CI verifies ZIP and original GLB SHA256. Source Base Color and Normal 4K, metallic/roughness 2K. Extra arm rest/weight diagnostics, no forced retarget. Spawn pufferped; replace V1 DLC. Public repo: upload only assets you have permission to publish.
