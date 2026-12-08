@@ -1,4 +1,4 @@
-version: 'PufferPed-V2-{build}'
+version: 'PufferPed-V3-{build}'
 image: Visual Studio 2022
 platform: x64
 branches:
@@ -43,19 +43,22 @@ build_script:
       if ($actual -ne $pack.archive_sha256) { throw 'DLC checksum mismatch' }
       if (!(Test-Path ped-output/native_skeleton_verification.json)) { throw "Missing native skeleton verification" }
       if (!(Test-Path ped-output/arm_rig_report.json)) { throw 'Missing arm rig diagnostics' }
+      foreach ($name in @('marker_correction_report.json','pose_deformation_report.json')) {
+        if (!(Test-Path "ped-output/$name")) { throw "Missing $name" }
+      }
       Copy-Item $dlc ped-output/dlc.rpf -Force
       $py = Get-ChildItem (Join-Path $env:TEMP 'dyzaped') -Recurse -Filter python.exe | Select-Object -First 1
       if (!$py) { throw 'Blender Python missing' }
-      & $py.FullName -c "import zipfile,pathlib; p=pathlib.Path('ped-output'); z=zipfile.ZipFile(p/'PufferPed_V2.zip','w',zipfile.ZIP_DEFLATED); z.write(p/'story/pufferped/dlc.rpf','pufferped/dlc.rpf'); z.close(); z=zipfile.ZipFile(p/'PufferPed_V2.zip'); assert z.testzip() is None and z.namelist()==['pufferped/dlc.rpf']; z.close()"
+      & $py.FullName -c "import zipfile,pathlib; p=pathlib.Path('ped-output'); z=zipfile.ZipFile(p/'PufferPed_V3.zip','w',zipfile.ZIP_DEFLATED); z.write(p/'story/pufferped/dlc.rpf','pufferped/dlc.rpf'); z.close(); z=zipfile.ZipFile(p/'PufferPed_V3.zip'); assert z.testzip() is None and z.namelist()==['pufferped/dlc.rpf']; z.close()"
       if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      if (!(Test-Path ped-output/PufferPed_V2.zip)) { throw 'ZIP missing' }
+      if (!(Test-Path ped-output/PufferPed_V3.zip)) { throw 'ZIP missing' }
       Write-Host "DLC and ZIP created, game compatibility not tested"
 test: off
 artifacts:
-  - path: ped-output\PufferPed_V2.zip
-    name: PufferPed-V2
+  - path: ped-output\PufferPed_V3.zip
+    name: PufferPed-V3
   - path: ped-output
-    name: PufferPed-V2-diagnostics
+    name: PufferPed-V3-diagnostics
 on_failure:
   - ps: |
       if (Test-Path ped-output) {

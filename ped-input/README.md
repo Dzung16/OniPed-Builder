@@ -1,2 +1,2 @@
-# PufferPed V2 input
-Upload both PufferPed_V2_Input.part01 (19089124 bytes) and .part02 (19089123 bytes) together to this directory on branch pufferped-v2. CI verifies ZIP and original GLB SHA256. Source Base Color and Normal 4K, metallic/roughness 2K. Extra arm rest/weight diagnostics, no forced retarget. Spawn pufferped; replace V1 DLC. Public repo: upload only assets you have permission to publish.
+# PufferPed V3 rig repair
+Reuse the existing V2 input parts. Source and texture bytes unchanged. Source-specific anatomical shoulder, elbow, wrist, chest, neck and head markers before fit; recompute skin transfer, verify arm lengths and synthetic idle deformation, preserve GTA tags. Spawn pufferped. Output PufferPed_V3.zip. Game test required.

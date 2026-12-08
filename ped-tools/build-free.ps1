@@ -155,6 +155,33 @@ try:
     # Keep source-specific proportions; no fixed human arm-length retarget.
     import math, struct, zlib, numpy as np
     from muto_ped_rig.bl import io as rig_io
+    from muto_ped_rig.bl import ops as rig_ops
+    from muto_ped_rig.core import markers as marker_map
+    sys.path.insert(0, str(pathlib.Path("ped-tools").resolve()))
+    from puffer_v3_rig import corrected_landmarks, audit_rest, synthetic_idle
+    original_fit = rig_ops.fit_skeleton
+    def corrected_fit(tpl, targets, *args, **kwargs):
+        meshes = [o for o in bpy.context.scene.objects if o.type=="MESH" and not o.name.startswith("MPR_")]
+        if len(meshes)!=1: raise RuntimeError("Expected one Puffer mesh at fit stage")
+        V,F,_=rig_io.meshes_to_numpy(meshes)
+        before=rig_io.read_markers()
+        after=corrected_landmarks(V,before)
+        # Keep mesh-derived finger landmarks and regenerate hand registration
+        # only if the old wrist was materially displaced.
+        if any(np.linalg.norm(after[s+"_wrist"]-before[s+"_wrist"])>.035 for s in ("L","R")):
+            from muto_ped_rig.core import autodetect
+            after.update(autodetect.palm_markers(V,after,tpl,F,hand_reg=bpy.context.scene.mpr.hand_template))
+        rig_io.set_markers(after,bpy.context.scene.mpr.marker_size)
+        bpy.context.view_layer.update()
+        T=marker_map.expand_targets(tpl,after)
+        fit=original_fit(tpl,T,*args,**kwargs)
+        result=audit_rest(fit.G_W,tpl,float(np.ptp(V[:,2])))
+        (out/"marker_correction_report.json").write_text(json.dumps({
+            "before":{k:v.tolist() for k,v in before.items()},
+            "after":{k:np.asarray(v).tolist() for k,v in after.items()},
+            "predicted_rest":result,"game_tested":False},indent=2),encoding="utf-8")
+        return fit
+    rig_ops.fit_skeleton=corrected_fit
     old_hierarchy = sollumz_setup.build_hierarchy
     def audit_hands(ped_name, meshes, *args, **kwargs):
         arm = bpy.data.objects.get(rig_io.RIG_NAME)
@@ -168,6 +195,9 @@ try:
         counts={name:int(np.any((idx==i)&(val>0),axis=1).sum()) for i,name in enumerate(tpl.names) if name.startswith(("SKEL_L_Finger","SKEL_R_Finger"))}
         if not all(any(counts.get(f"SKEL_{side}_Finger{finger}{joint}",0)>0 for joint in range(3)) for side in ("L","R") for finger in range(5)):
             raise RuntimeError("At least one digit received no skin weights")
+        G=rig_io.rig_world_matrices(arm,tpl)
+        pose_report={"rest":audit_rest(G,tpl,1.80),"idle":synthetic_idle(V,F,idx,val,G,tpl),"game_tested":False}
+        (out/"pose_deformation_report.json").write_text(json.dumps(pose_report,indent=2),encoding="utf-8")
         # Puffer V2: diagnose shoulder/elbow/wrist geometry and actual skin influence
         # in GTA rest pose; record values for comparison without imposing a new rest pose.
         arm_tokens = ("clavicle", "upperarm", "forearm", "hand")
@@ -261,6 +291,12 @@ try:
         raise RuntimeError("Missing peds.meta")
     verified={ext:native_skeleton(res/"stream"/("pufferped."+ext)) for ext in ("ydd","yft")}
     if verified["ydd"]!=verified["yft"]: raise RuntimeError("Native YDD/YFT skeleton mismatch")
+    for side in ("L","R"):
+        p="SKEL_"+side+"_"
+        lengths=[float(np.linalg.norm(verified["yft"][p+k][3])) for k in ("UpperArm","Forearm","Hand")]
+        if not (.108<lengths[0]<.27 and all(.18<x<.342 for x in lengths[1:])):
+            raise RuntimeError("Native export still has abnormal arm proportions: "+str(lengths))
+
     for ext in ("ytd","ymt"):
         blob=(res/"stream"/("pufferped."+ext)).read_bytes()
         if blob[:4]==b"RSC7":
