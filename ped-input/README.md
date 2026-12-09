@@ -1,2 +1,2 @@
-# OniPed input
-Upload only `OniPed_Optimized_Input.zip` here. It must contain the original optimized `OniPed.glb` matching the SHA-256 checked by the builder. Public repository contents and build artifacts may be downloaded by anyone; only upload assets you have permission to publish.
+# RedStreetPed
+Upload RedStreetPed_Input.part01 and RedStreetPed_Input.part02 (13,128,334 bytes each). SHA-256 checked for reassembled ZIP and original GLB. Source-specific estimated arm landmarks from front projection; retain original head and torso landmarks. Rig from scratch, native skeleton checks and synthetic arm lowering test. Spawn redstreetped. Output RedStreetPed.zip. Public repository; upload only assets you may publish. Game testing required.

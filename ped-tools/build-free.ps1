@@ -3,11 +3,22 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 # Check source
 New-Item -ItemType Directory -Force ped-output | Out-Null
-if (!(Test-Path ped-input/OniPed_Optimized_Input.zip)) { throw "Upload ped-input/OniPed_Optimized_Input.zip first" }
-Expand-Archive -LiteralPath ped-input/OniPed_Optimized_Input.zip -DestinationPath ped-input -Force
-if (!(Test-Path ped-input/OniPed.glb)) { throw "Input archive missing OniPed.glb" }
-$sourceHash = (Get-FileHash ped-input/OniPed.glb -Algorithm SHA256).Hash
-if ($sourceHash -ne 'CE896E6C2E796F35E3273E9913A8E13F376E09630EEBA0BA0B08B7524F87AACC') { throw 'Source GLB checksum mismatch' }
+# Lossless source archive reassembly.
+$archive = Join-Path (Get-Location).Path 'ped-input/RedStreetPed_Input.zip'
+$parts = @('ped-input/RedStreetPed_Input.part01','ped-input/RedStreetPed_Input.part02')
+foreach ($part in $parts) { if (!(Test-Path -LiteralPath $part -PathType Leaf)) { throw "Missing input part: $part" } }
+$stream = [System.IO.File]::Create($archive)
+try {
+    foreach ($part in $parts) {
+        $inputStream = [System.IO.File]::OpenRead((Resolve-Path -LiteralPath $part).Path)
+        try { $inputStream.CopyTo($stream) } finally { $inputStream.Dispose() }
+    }
+} finally { $stream.Dispose() }
+if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '9AF2F5B88E1F7AA701B8DCAD71BBA1246D1F174ED3125F404384AC1FECEB45EC') { throw 'Input ZIP checksum mismatch' }
+Expand-Archive -LiteralPath $archive -DestinationPath ped-input -Force
+if (!(Test-Path ped-input/RedStreetPed.glb)) { throw "Input archive missing RedStreetPed.glb" }
+$sourceHash = (Get-FileHash ped-input/RedStreetPed.glb -Algorithm SHA256).Hash
+if ($sourceHash -ne '4A390E81E187E6A166E6B38456A0372F3091090A8EFF9DD6338F66A77ED36C26') { throw 'Source GLB checksum mismatch' }
 Write-Host "Input SHA256: $sourceHash"
 
 # Install pinned tools
@@ -34,7 +45,7 @@ $env:CI = "true"
 import os, sys, json, pathlib, traceback
 import bpy, addon_utils
 out = pathlib.Path("ped-output").resolve()
-src = pathlib.Path("ped-input/OniPed.glb").resolve()
+src = pathlib.Path("ped-input/RedStreetPed.glb").resolve()
 sys.path.insert(0, os.environ["PED_ADDONS"])
 try:
     print("STAGE: enable Sollumz", flush=True)
@@ -86,7 +97,7 @@ try:
         settings.merge_mh = False
         settings.detail_fingers = True
         settings.hand_template = True
-        (out / "rig_settings_oniped.json").write_text(json.dumps({
+        (out / "rig_settings_redstreetped.json").write_text(json.dumps({
             "engine":settings.engine, "ref_body":settings.ref_body,
             "merge_roll":settings.merge_roll, "merge_mh":settings.merge_mh,
             "detail_fingers":settings.detail_fingers,
@@ -95,7 +106,7 @@ try:
             "game_tested":False}, indent=2), encoding="utf-8")
         meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
         if len(meshes) != 1:
-            raise RuntimeError("Expected single source mesh for OniPed")
+            raise RuntimeError("Expected single source mesh for RedStreetPed")
         obj = meshes[0]
         if not obj.data.uv_layers:
             raise RuntimeError("Missing source UV")
@@ -144,6 +155,33 @@ try:
     # Keep source-specific proportions; no fixed human arm-length retarget.
     import math, struct, zlib, numpy as np
     from muto_ped_rig.bl import io as rig_io
+    from muto_ped_rig.bl import ops as rig_ops
+    from muto_ped_rig.core import markers as marker_map
+    sys.path.insert(0, str(pathlib.Path("ped-tools").resolve()))
+    from redstreet_rig import corrected_landmarks, audit_rest, synthetic_idle
+    original_fit = rig_ops.fit_skeleton
+    def corrected_fit(tpl, targets, *args, **kwargs):
+        meshes = [o for o in bpy.context.scene.objects if o.type=="MESH" and not o.name.startswith("MPR_")]
+        if len(meshes)!=1: raise RuntimeError("Expected one RedStreet mesh at fit stage")
+        V,F,_=rig_io.meshes_to_numpy(meshes)
+        before=rig_io.read_markers()
+        after=corrected_landmarks(V,before)
+        # Keep mesh-derived finger landmarks and regenerate hand registration
+        # only if the old wrist was materially displaced.
+        if any(np.linalg.norm(after[s+"_wrist"]-before[s+"_wrist"])>.035 for s in ("L","R")):
+            from muto_ped_rig.core import autodetect
+            after.update(autodetect.palm_markers(V,after,tpl,F,hand_reg=bpy.context.scene.mpr.hand_template))
+        rig_io.set_markers(after,bpy.context.scene.mpr.marker_size)
+        bpy.context.view_layer.update()
+        T=marker_map.expand_targets(tpl,after)
+        fit=original_fit(tpl,T,*args,**kwargs)
+        result=audit_rest(fit.G_W,tpl,float(np.ptp(V[:,2])))
+        (out/"marker_correction_report.json").write_text(json.dumps({
+            "before":{k:v.tolist() for k,v in before.items()},
+            "after":{k:np.asarray(v).tolist() for k,v in after.items()},
+            "predicted_rest":result,"game_tested":False},indent=2),encoding="utf-8")
+        return fit
+    rig_ops.fit_skeleton=corrected_fit
     old_hierarchy = sollumz_setup.build_hierarchy
     def audit_hands(ped_name, meshes, *args, **kwargs):
         arm = bpy.data.objects.get(rig_io.RIG_NAME)
@@ -157,6 +195,29 @@ try:
         counts={name:int(np.any((idx==i)&(val>0),axis=1).sum()) for i,name in enumerate(tpl.names) if name.startswith(("SKEL_L_Finger","SKEL_R_Finger"))}
         if not all(any(counts.get(f"SKEL_{side}_Finger{finger}{joint}",0)>0 for joint in range(3)) for side in ("L","R") for finger in range(5)):
             raise RuntimeError("At least one digit received no skin weights")
+        G=rig_io.rig_world_matrices(arm,tpl)
+        pose_report={"rest":audit_rest(G,tpl,1.80),"idle":synthetic_idle(V,F,idx,val,G,tpl),"game_tested":False}
+        (out/"pose_deformation_report.json").write_text(json.dumps(pose_report,indent=2),encoding="utf-8")
+        # RedStreet source: diagnose shoulder/elbow/wrist geometry and actual skin influence
+        # in GTA rest pose; record values for comparison without imposing a new rest pose.
+        arm_tokens = ("clavicle", "upperarm", "forearm", "hand")
+        segments = {}
+        for bone in arm.data.bones:
+            key = bone.name.casefold()
+            if any(token in key for token in arm_tokens):
+                head = arm.matrix_world @ bone.head_local
+                tail = arm.matrix_world @ bone.tail_local
+                segments[bone.name] = {"head_world":list(head), "tail_world":list(tail),
+                                       "length":float((tail-head).length)}
+        influence = {}
+        for i, name in enumerate(tpl.names):
+            if any(token in name.casefold() for token in arm_tokens):
+                w = np.where(idx == i, val, 0).sum(axis=1)
+                influence[name] = {"weighted_vertices":int((w>0).sum()),
+                                   "weight_sum":float(w.sum()),"max_weight":float(w.max())}
+        (out/"arm_rig_report.json").write_text(json.dumps(
+            {"stage":"GTA_rest_before_component_split","segments":segments,
+             "skin_influences":influence,"game_tested":False}, indent=2), encoding="utf-8")
         (out/"hand_weight_report.json").write_text(json.dumps({"finger_vertices":counts,"game_tested":False},indent=2))
         return old_hierarchy(ped_name,meshes,*args,**kwargs)
     sollumz_setup.build_hierarchy=audit_hands
@@ -212,14 +273,14 @@ try:
         return arm
     sollumz_setup._export_armature = fixed_export
     print("STAGE: run model conversion", flush=True)
-    report = run(dict(src=str(src), out=str(out), ped="oniped", rig="mp_m", mode="ADDON", tex="YTD", height="1.80"))
+    report = run(dict(src=str(src), out=str(out), ped="redstreetped", rig="mp_m", mode="ADDON", tex="YTD", height="1.80"))
     if not (out / "hand_weight_report.json").is_file():
         raise RuntimeError("Hand weight audit did not run")
     if not report.get("ok"):
         raise RuntimeError("Muto batch failed: " + json.dumps(report))
-    res = out / "mpr_oniped"
+    res = out / "mpr_redstreetped"
     for ext in ("ydd", "yft", "ytd", "ymt"):
-        p = res / "stream" / ("oniped." + ext)
+        p = res / "stream" / ("redstreetped." + ext)
         if not p.is_file() or p.stat().st_size < 16:
             raise RuntimeError("Missing/invalid: " + str(p))
         with p.open("rb") as f:
@@ -228,10 +289,16 @@ try:
             raise RuntimeError("Not a Legacy RSC7 resource: " + str(p))
     if not (res / "peds.meta").is_file():
         raise RuntimeError("Missing peds.meta")
-    verified={ext:native_skeleton(res/"stream"/("oniped."+ext)) for ext in ("ydd","yft")}
+    verified={ext:native_skeleton(res/"stream"/("redstreetped."+ext)) for ext in ("ydd","yft")}
     if verified["ydd"]!=verified["yft"]: raise RuntimeError("Native YDD/YFT skeleton mismatch")
+    for side in ("L","R"):
+        p="SKEL_"+side+"_"
+        lengths=[float(np.linalg.norm(verified["yft"][p+k][3])) for k in ("UpperArm","Forearm","Hand")]
+        if not (.108<lengths[0]<.27 and all(.18<x<.342 for x in lengths[1:])):
+            raise RuntimeError("Native export still has abnormal arm proportions: "+str(lengths))
+
     for ext in ("ytd","ymt"):
-        blob=(res/"stream"/("oniped."+ext)).read_bytes()
+        blob=(res/"stream"/("redstreetped."+ext)).read_bytes()
         if blob[:4]==b"RSC7":
             dec=zlib.decompressobj(-15);dec.decompress(blob[16:]);dec.flush()
             if not dec.eof or dec.unused_data or dec.unconsumed_tail: raise RuntimeError("Incomplete "+ext)
@@ -278,6 +345,6 @@ if (!$py) { throw 'Bundled Python not found' }
 $packer = Join-Path $env:TEMP 'Pack2SP'
 Invoke-PedGit -GitArgs @('clone','https://github.com/enart2000/Pack2SP.git',$packer)
 Invoke-PedGit -GitArgs @('-C',$packer,'checkout','89de76d39eaf2da983b41f27ae3978c5364f2a32')
-& $py.FullName ped-tools/pack_story.py --resource ped-output/mpr_oniped --output ped-output/story --packer $packer --name oniped --order 30
+& $py.FullName ped-tools/pack_story.py --resource ped-output/mpr_redstreetped --output ped-output/story --packer $packer --name redstreetped --order 35
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if (Test-Path (Join-Path $packer 'LICENSE')) { Copy-Item (Join-Path $packer 'LICENSE') ped-output/story/Pack2SP-LICENSE.txt }
