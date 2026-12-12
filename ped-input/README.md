@@ -1,2 +1,2 @@
-# RedStreetPed
-Upload RedStreetPed_Input.part01 and RedStreetPed_Input.part02 (13,128,334 bytes each). SHA-256 checked for reassembled ZIP and original GLB. Source-specific estimated arm landmarks from front projection; retain original head and torso landmarks. Rig from scratch, native skeleton checks and synthetic arm lowering test. Spawn redstreetped. Output RedStreetPed.zip. Public repository; upload only assets you may publish. Game testing required.
+# UtKho input
+Upload the exact UtKho_Input.zip to this folder. SHA256: 289890FA1F40712E32028233215FB98501A8CE3994EC44C988A131B9AAAB9FB2. Contains UtKho.glb, source 660468 triangles, no skin. Build branch utkho only. Resource identifier utkho (GTA hashes names case-insensitively; requested display name UtKho). Geometry-based shoulder/elbow/wrist estimates are unvalidated until rig diagnostics and game tests. Preserve UV and use existing 120k triangle target, vanilla bone tags and flags, hand audits, RPF checks.
