@@ -1,2 +1,3 @@
-# UtKho input
-Upload the exact UtKho_Input.zip to this folder. SHA256: 289890FA1F40712E32028233215FB98501A8CE3994EC44C988A131B9AAAB9FB2. Contains UtKho.glb, source 660468 triangles, no skin. Build branch utkho only. Resource identifier utkho (GTA hashes names case-insensitively; requested display name UtKho). Geometry-based shoulder/elbow/wrist estimates are unvalidated until rig diagnostics and game tests. Preserve UV and use existing 120k triangle target, vanilla bone tags and flags, hand audits, RPF checks.
+# CutBo input
+Upload BOTH CutBo_Input.part01 and CutBo_Input.part02 together, without renaming, to this folder. Each is 16,081,180 bytes. CI concatenates in order, verifies archive SHA256 FAC8B8C97AB2EB657F7F9014C13B85A440FCDB0ABAC09F486F0FAF93BDB147F3 and original GLB SHA256 AB3F21FD3B1D9D34EEF649521E3DE3016BBD0D2B7469C29C7BE626E2917374ED.
+Source 295606 triangles, 171455 vertices. Shoulder/elbow/wrist anchors estimated from original geometry with ratio checks. Keep original GLB, UV, texture; aim for 120000 triangles and preserve GTA bone tags and flags. Name cutbo, display spawn CutBo. Rig and game compatibility untested.
