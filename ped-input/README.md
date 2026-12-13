@@ -1,2 +1,2 @@
-# Dix2 input
-Upload all 2 parts together. Archive SHA256 5d23a33df66e94aad555a1f9ae2a157079efce59ef8cd79d7630698f47333b1d; original GLB SHA256 fffbd8e4cc6b796309497ee014aa7c2452b239b4bd90721bf3696230265d9a0c. Source 661976 triangles. Target 120000 triangles, full 128-bone template and existing diagnostics. Joint positions estimated from inspected geometry; rig and game compatibility untested. Output Dix2.zip, identifier dix2.
+# UtKhoV4 input
+Upload both UtKhoV4_Input.part01 (12646188 bytes) and UtKhoV4_Input.part02 (12646187 bytes) together. Original GLB 791894 triangles, 480033 vertices, 3 textures, no skin. Original front +Z glTF, -Y Blender. Target 120000 triangles, retain native skeleton, hand audits, and new predicted/actual facing checks. No V3 backpack or torso weight overrides. Rig and game compatibility not yet tested. Output UtKhoV4.zip, internal identifier utkhov4.
