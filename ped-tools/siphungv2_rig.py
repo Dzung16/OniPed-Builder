@@ -1,12 +1,12 @@
-"""UtKhoV4 source-specific anatomical anchors; applied BEFORE fit and skin.
+"""SipHungV2 source-specific anatomical anchors; applied BEFORE fit and skin.
 Measured from original front geometry; coordinates normalized to upright mesh H.
 No source texture or geometry rewrite."""
 import numpy as np
 
 def corrected_landmarks(V, old):
     lo,hi=V.min(0),V.max(0); H=float(hi[2]-lo[2]); xc=float((lo[0]+hi[0])/2)
-    if not (0.92 < (hi[0]-lo[0])/H < 0.98):
-        raise ValueError("Unexpected UtKhoV4 source proportions")
+    if not (0.90 < (hi[0]-lo[0])/H < 0.96):
+        raise ValueError("Unexpected SipHungV2 source proportions")
     m={k:np.array(v,float).copy() for k,v in old.items()}
     def section(x,z,half=.012):
         q=V[(abs(V[:,0]-x)<half*H)&(abs(V[:,2]-(lo[2]+z*H))<.055*H)]
@@ -14,11 +14,11 @@ def corrected_landmarks(V, old):
         a,b=np.quantile(q[:,1],[.05,.95])
         return (a+b)/2
     for side,sgn in [("L",1),("R",-1)]:
-        for key,dx,z in [("shoulder",.115,.808),("elbow",.250,.792),("wrist",.382,.784)]:
+        for key,dx,z in [("shoulder",.120,.800),("elbow",.250,.780),("wrist",.380,.760)]:
             x=xc+sgn*dx*H
             m[side+"_"+key]=np.array([x,section(x,z),lo[2]+z*H])
         sh=m[side+"_shoulder"]
-        m[side+"_clavicle"]=np.array([xc+sgn*.020*H,sh[1],lo[2]+.830*H])
+        m[side+"_clavicle"]=np.array([xc+sgn*.020*H,sh[1],lo[2]+.825*H])
     # Preserve original automatically detected head, neck and torso anchors.
     return m
 
