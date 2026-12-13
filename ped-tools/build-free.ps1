@@ -158,7 +158,7 @@ try:
     from muto_ped_rig.bl import ops as rig_ops
     from muto_ped_rig.core import markers as marker_map
     sys.path.insert(0, str(pathlib.Path("ped-tools").resolve()))
-    from utkho_rig import corrected_landmarks, audit_rest, synthetic_idle
+    from utkho_rig import corrected_landmarks, audit_rest, synthetic_idle, shoulder_candidates
     original_fit = rig_ops.fit_skeleton
     def corrected_fit(tpl, targets, *args, **kwargs):
         meshes = [o for o in bpy.context.scene.objects if o.type=="MESH" and not o.name.startswith("MPR_")]
@@ -171,11 +171,32 @@ try:
         if any(np.linalg.norm(after[s+"_wrist"]-before[s+"_wrist"])>.035 for s in ("L","R")):
             from muto_ped_rig.core import autodetect
             after.update(autodetect.palm_markers(V,after,tpl,F,hand_reg=bpy.context.scene.mpr.hand_template))
+        # Fit candidate skeletons in NumPy before applying a single final marker set.
+        # Keep all existing geometry, hand, native skeleton and deformation gates.
+        H=float(np.ptp(V[:,2]))
+        attempts=[]
+        fit=None
+        candidates=shoulder_candidates(V,after,before)
+        for candidate,params in candidates:
+            try:
+                trial=original_fit(tpl,marker_map.expand_targets(tpl,candidate),*args,**kwargs)
+                width=float(np.linalg.norm(trial.G_W[tpl.index["SKEL_L_UpperArm"],:3,3]-trial.G_W[tpl.index["SKEL_R_UpperArm"],:3,3]))
+                params["rest_shoulder_width"]=width
+                result=audit_rest(trial.G_W,tpl,H)
+                attempts.append(dict(params,accepted=True))
+                fit=trial
+                after=candidate
+                break
+            except (RuntimeError,ValueError) as exc:
+                attempts.append(dict(params,accepted=False,error=str(exc)))
+        (out/"shoulder_fit_attempts.json").write_text(json.dumps({
+            "height":H,"attempts":attempts,"selected":attempts[-1] if fit is not None else None,
+            "game_tested":False},indent=2),encoding="utf-8")
+        if fit is None:
+            raise RuntimeError("No bounded shoulder candidate passed the original rig audit")
+        print("UtKho shoulder fit selected:",attempts[-1],flush=True)
         rig_io.set_markers(after,bpy.context.scene.mpr.marker_size)
         bpy.context.view_layer.update()
-        T=marker_map.expand_targets(tpl,after)
-        fit=original_fit(tpl,T,*args,**kwargs)
-        result=audit_rest(fit.G_W,tpl,float(np.ptp(V[:,2])))
         (out/"marker_correction_report.json").write_text(json.dumps({
             "before":{k:v.tolist() for k,v in before.items()},
             "after":{k:np.asarray(v).tolist() for k,v in after.items()},

@@ -22,6 +22,39 @@ def corrected_landmarks(V, old):
     # Preserve original automatically detected head, neck and torso anchors.
     return m
 
+def shoulder_candidates(V, baseline, detected):
+    """Bounded source-space adjustments; preserve elbow, wrist and finger landmarks."""
+    lo, hi = V.min(0), V.max(0)
+    H = float(hi[2]-lo[2])
+    # Try closest adjustments first. Never relax the GTA-rest audit.
+    options = [(dx, dz, cz, blend) for dx in (0., .005, .010, .015, .020)
+               for dz in (0., .005, -.005)
+               for cz in (0., .005, -.005, .010, -.010)
+               for blend in (0., .5)]
+    options.sort(key=lambda t: abs(t[0])+abs(t[1])+abs(t[2])+t[3]*.02)
+    for dx,dz,cz,blend in options:
+        m = {k: np.asarray(v,float).copy() for k,v in baseline.items()}
+        valid = True
+        for side,sgn in (("L",1),("R",-1)):
+            sh=m[side+"_shoulder"]
+            sh[0]+=sgn*dx*H
+            sh[2]+=dz*H
+            # Re-measure depth on actual model at candidate position.
+            q=V[(abs(V[:,0]-sh[0])<.012*H)&(abs(V[:,2]-sh[2])<.055*H)]
+            if len(q)<20:
+                valid=False; break
+            a,b=np.quantile(q[:,1],[.05,.95])
+            sh[1]=(a+b)/2
+            cl=m[side+"_clavicle"]
+            if blend and side+"_clavicle" in detected:
+                cl[:]=(1-blend)*cl+blend*np.asarray(detected[side+"_clavicle"])
+            cl[2]+=cz*H
+            if np.linalg.norm(cl-baseline[side+"_clavicle"])>.04*H:
+                valid=False; break
+        if valid:
+            yield m, {"shoulder_dx_ratio":dx,"shoulder_dz_ratio":dz,
+                      "clavicle_dz_ratio":cz,"detected_clavicle_blend":blend}
+
 def audit_rest(G, tpl, height):
     pos={name:G[tpl.index[name],:3,3] for name in tpl.names}
     d=lambda a,b:float(np.linalg.norm(pos[a]-pos[b]))
