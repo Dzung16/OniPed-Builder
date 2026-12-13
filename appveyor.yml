@@ -43,7 +43,7 @@ build_script:
       if ($actual -ne $pack.archive_sha256) { throw 'DLC checksum mismatch' }
       if (!(Test-Path ped-output/native_skeleton_verification.json)) { throw "Missing native skeleton verification" }
       if (!(Test-Path ped-output/arm_rig_report.json)) { throw 'Missing arm rig diagnostics' }
-      foreach ($name in @('marker_correction_report.json','pose_deformation_report.json','predicted_facing_report.json','actual_facing_report.json')) {
+      foreach ($name in @('marker_correction_report.json','pose_deformation_report.json','predicted_facing_report.json','actual_facing_report.json','neck_fix_report.json','actual_neck_report.json')) {
         if (!(Test-Path "ped-output/$name")) { throw "Missing $name" }
       }
       Copy-Item $dlc ped-output/dlc.rpf -Force

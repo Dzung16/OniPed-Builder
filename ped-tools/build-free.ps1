@@ -153,6 +153,8 @@ try:
     from siphungv2_rig import corrected_landmarks, audit_rest, synthetic_idle
     from facing_audit import check_facing, check_core_frames
     from muto_ped_rig.core.skeleton import lbs
+    from neck_fix import LOCKED, neck_markers, frames, clean_weights, local_audit
+    from muto_ped_rig.core.fit import NO_ROTATE
     source_pose_cache={}
     original_fit = rig_ops.fit_skeleton
     def corrected_fit(tpl, targets, *args, **kwargs):
@@ -160,7 +162,7 @@ try:
         if len(meshes)!=1: raise RuntimeError("Expected one SipHungV2 mesh at fit stage")
         V,F,_=rig_io.meshes_to_numpy(meshes)
         before=rig_io.read_markers()
-        after=corrected_landmarks(V,before)
+        after=neck_markers(V,corrected_landmarks(V,before))
         # Keep mesh-derived finger landmarks and regenerate hand registration
         # only if the old wrist was materially displaced.
         if any(np.linalg.norm(after[s+"_wrist"]-before[s+"_wrist"])>.035 for s in ("L","R")):
@@ -169,9 +171,12 @@ try:
         rig_io.set_markers(after,bpy.context.scene.mpr.marker_size)
         bpy.context.view_layer.update()
         T=marker_map.expand_targets(tpl,after)
+        kwargs=dict(kwargs)
+        kwargs['no_rotate']=set(kwargs.get('no_rotate') or NO_ROTATE)|LOCKED
         fit=original_fit(tpl,T,*args,**kwargs)
         result=audit_rest(fit.G_W,tpl,float(np.ptp(V[:,2])))
         result['core_rotation_deg']=check_core_frames(fit,tpl)
+        result['locked_core_frames']=frames(fit,tpl)
         (out/"marker_correction_report.json").write_text(json.dumps({
             "before":{k:v.tolist() for k,v in before.items()},
             "after":{k:np.asarray(v).tolist() for k,v in after.items()},
@@ -189,7 +194,12 @@ try:
             tpl=rig_io.template()
             fit,dev=rig_io.current_fit(arm,tpl)
             core=check_core_frames(fit,tpl)
-            predicted=check_facing(V,lbs(V,idx,val,fit.repose_matrices()))
+            locked=frames(fit,tpl)
+            idx,val,weight_report=clean_weights(V,idx,val,tpl)
+            X=lbs(V,idx,val,fit.repose_matrices())
+            predicted=check_facing(V,X)
+            local=local_audit(V,X,F)
+            (out/"neck_fix_report.json").write_text(json.dumps({"core_frames":locked,"weights":weight_report,"predicted":local,"game_tested":False},indent=2),encoding="utf-8")
             source_pose_cache["V"]=V.copy()
             (out/"predicted_facing_report.json").write_text(json.dumps({"core_rotation_deg":core,"facing":predicted},indent=2),encoding="utf-8")
         return old_write_weights(ranges,raw_names,idx,val)
@@ -203,6 +213,8 @@ try:
         V,F,ranges=rig_io.meshes_to_numpy(meshes)
         if "V" not in source_pose_cache: raise RuntimeError("Missing original-pose baseline")
         actual=check_facing(source_pose_cache["V"],V)
+        local=local_audit(source_pose_cache["V"],V,F)
+        (out/"actual_neck_report.json").write_text(json.dumps(local,indent=2),encoding="utf-8")
         (out/"actual_facing_report.json").write_text(json.dumps(actual,indent=2),encoding="utf-8")
         idx,val=rig_io.read_weights(ranges,rig_io.bone_raw_names(arm,tpl))
         if np.any(np.abs(val.sum(axis=1)-1)>0.005):
