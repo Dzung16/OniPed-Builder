@@ -203,6 +203,21 @@ try:
             "predicted_rest":result,"game_tested":False},indent=2),encoding="utf-8")
         return fit
     rig_ops.fit_skeleton=corrected_fit
+    # Correct the original-pose skin BEFORE Muto converts the mesh to GTA rest.
+    from backpack_fix import correct_backpack
+    old_write_weights=rig_io.write_weights
+    def backpack_write_weights(ranges, raw_names, idx, val):
+        arm=bpy.data.objects.get(rig_io.RIG_NAME)
+        if arm is not None and arm.get("mpr_stage")=="P":
+            meshes=[o for o,a,b in ranges]
+            V,F,check_ranges=rig_io.meshes_to_numpy(meshes)
+            if len(V)!=len(idx) or [(o.name,a,b) for o,a,b in check_ranges]!=[(o.name,a,b) for o,a,b in ranges]:
+                raise RuntimeError("Backpack vertex mapping mismatch")
+            idx,val,report=correct_backpack(V,idx,val,rig_io.template())
+            (out/"backpack_weight_report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+            print("BACKPACK WEIGHT FIX:",report,flush=True)
+        return old_write_weights(ranges,raw_names,idx,val)
+    rig_io.write_weights=backpack_write_weights
     old_hierarchy = sollumz_setup.build_hierarchy
     def audit_hands(ped_name, meshes, *args, **kwargs):
         arm = bpy.data.objects.get(rig_io.RIG_NAME)
@@ -294,14 +309,16 @@ try:
         return arm
     sollumz_setup._export_armature = fixed_export
     print("STAGE: run model conversion", flush=True)
-    report = run(dict(src=str(src), out=str(out), ped="utkho", rig="mp_m", mode="ADDON", tex="YTD", height="1.80"))
+    report = run(dict(src=str(src), out=str(out), ped="utkhov3", rig="mp_m", mode="ADDON", tex="YTD", height="1.80"))
+    if not (out / "backpack_weight_report.json").is_file():
+        raise RuntimeError("Backpack correction did not run")
     if not (out / "hand_weight_report.json").is_file():
         raise RuntimeError("Hand weight audit did not run")
     if not report.get("ok"):
         raise RuntimeError("Muto batch failed: " + json.dumps(report))
-    res = out / "mpr_utkho"
+    res = out / "mpr_utkhov3"
     for ext in ("ydd", "yft", "ytd", "ymt"):
-        p = res / "stream" / ("utkho." + ext)
+        p = res / "stream" / ("utkhov3." + ext)
         if not p.is_file() or p.stat().st_size < 16:
             raise RuntimeError("Missing/invalid: " + str(p))
         with p.open("rb") as f:
@@ -310,7 +327,7 @@ try:
             raise RuntimeError("Not a Legacy RSC7 resource: " + str(p))
     if not (res / "peds.meta").is_file():
         raise RuntimeError("Missing peds.meta")
-    verified={ext:native_skeleton(res/"stream"/("utkho."+ext)) for ext in ("ydd","yft")}
+    verified={ext:native_skeleton(res/"stream"/("utkhov3."+ext)) for ext in ("ydd","yft")}
     if verified["ydd"]!=verified["yft"]: raise RuntimeError("Native YDD/YFT skeleton mismatch")
     for side in ("L","R"):
         p="SKEL_"+side+"_"
@@ -319,7 +336,7 @@ try:
             raise RuntimeError("Native export still has abnormal arm proportions: "+str(lengths))
 
     for ext in ("ytd","ymt"):
-        blob=(res/"stream"/("utkho."+ext)).read_bytes()
+        blob=(res/"stream"/("utkhov3."+ext)).read_bytes()
         if blob[:4]==b"RSC7":
             dec=zlib.decompressobj(-15);dec.decompress(blob[16:]);dec.flush()
             if not dec.eof or dec.unused_data or dec.unconsumed_tail: raise RuntimeError("Incomplete "+ext)
@@ -366,6 +383,6 @@ if (!$py) { throw 'Bundled Python not found' }
 $packer = Join-Path $env:TEMP 'Pack2SP'
 Invoke-PedGit -GitArgs @('clone','https://github.com/enart2000/Pack2SP.git',$packer)
 Invoke-PedGit -GitArgs @('-C',$packer,'checkout','89de76d39eaf2da983b41f27ae3978c5364f2a32')
-& $py.FullName ped-tools/pack_story.py --resource ped-output/mpr_utkho --output ped-output/story --packer $packer --name utkho --order 40
+& $py.FullName ped-tools/pack_story.py --resource ped-output/mpr_utkhov3 --output ped-output/story --packer $packer --name utkhov3 --order 42
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if (Test-Path (Join-Path $packer 'LICENSE')) { Copy-Item (Join-Path $packer 'LICENSE') ped-output/story/Pack2SP-LICENSE.txt }
