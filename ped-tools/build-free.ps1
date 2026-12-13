@@ -159,6 +159,10 @@ try:
     from muto_ped_rig.core import markers as marker_map
     sys.path.insert(0, str(pathlib.Path("ped-tools").resolve()))
     from utkho_rig import corrected_landmarks, audit_rest, synthetic_idle, shoulder_candidates
+    from orientation_fix import LOCKED, check_fit, central_weights, facing_audit
+    from muto_ped_rig.core.fit import NO_ROTATE
+    from muto_ped_rig.core.skeleton import lbs
+    source_pose_cache={}
     original_fit = rig_ops.fit_skeleton
     def corrected_fit(tpl, targets, *args, **kwargs):
         meshes = [o for o in bpy.context.scene.objects if o.type=="MESH" and not o.name.startswith("MPR_")]
@@ -174,6 +178,10 @@ try:
         # Fit candidate skeletons in NumPy before applying a single final marker set.
         # Keep all existing geometry, hand, native skeleton and deformation gates.
         H=float(np.ptp(V[:,2]))
+        # Only Midnight: retain vanilla core rotations instead of inferring
+        # torso twist from ambiguous bulky clothing markers.
+        kwargs=dict(kwargs)
+        kwargs["no_rotate"]=set(kwargs.get("no_rotate") or NO_ROTATE)|LOCKED
         attempts=[]
         fit=None
         candidates=shoulder_candidates(V,after,before)
@@ -183,6 +191,7 @@ try:
                 width=float(np.linalg.norm(trial.G_W[tpl.index["SKEL_L_UpperArm"],:3,3]-trial.G_W[tpl.index["SKEL_R_UpperArm"],:3,3]))
                 params["rest_shoulder_width"]=width
                 result=audit_rest(trial.G_W,tpl,H)
+                result['core_frames']=check_fit(trial,tpl)
                 attempts.append(dict(params,accepted=True))
                 fit=trial
                 after=candidate
@@ -213,7 +222,16 @@ try:
             V,F,check_ranges=rig_io.meshes_to_numpy(meshes)
             if len(V)!=len(idx) or [(o.name,a,b) for o,a,b in check_ranges]!=[(o.name,a,b) for o,a,b in ranges]:
                 raise RuntimeError("Backpack vertex mapping mismatch")
-            idx,val,report=correct_backpack(V,idx,val,rig_io.template())
+            tpl=rig_io.template()
+            idx,val,report=correct_backpack(V,idx,val,tpl)
+            idx,val,central=central_weights(V,idx,val,tpl)
+            fit,dev=rig_io.current_fit(arm,tpl)
+            frames=check_fit(fit,tpl)
+            predicted=lbs(V,idx,val,fit.repose_matrices())
+            facing=facing_audit(V,predicted)
+            source_pose_cache["V"]=V.copy()
+            (out/"orientation_report.json").write_text(json.dumps({"core_frames":frames,"central_weights":central,"predicted_facing":facing,"game_tested":False},indent=2),encoding="utf-8")
+            print("CORE ORIENTATION AUDIT:",facing,flush=True)
             (out/"backpack_weight_report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
             print("BACKPACK WEIGHT FIX:",report,flush=True)
         return old_write_weights(ranges,raw_names,idx,val)
@@ -225,6 +243,9 @@ try:
             raise RuntimeError("Missing GTA rest skeleton")
         tpl = rig_io.template()
         V,F,ranges=rig_io.meshes_to_numpy(meshes)
+        if "V" not in source_pose_cache: raise RuntimeError("Missing source-facing baseline")
+        actual=facing_audit(source_pose_cache["V"],V)
+        (out/"actual_rest_orientation.json").write_text(json.dumps(actual,indent=2),encoding="utf-8")
         idx,val=rig_io.read_weights(ranges,rig_io.bone_raw_names(arm,tpl))
         if np.any(np.abs(val.sum(axis=1)-1)>0.005):
             raise RuntimeError("Invalid weights before export")
