@@ -1,12 +1,12 @@
-"""UtKhoV4 source-specific anatomical anchors; applied BEFORE fit and skin.
+"""ThanLanConV1 source-specific anatomical anchors; applied BEFORE fit and skin.
 Measured from original front geometry; coordinates normalized to upright mesh H.
 No source texture or geometry rewrite."""
 import numpy as np
 
 def corrected_landmarks(V, old):
     lo,hi=V.min(0),V.max(0); H=float(hi[2]-lo[2]); xc=float((lo[0]+hi[0])/2)
-    if not (0.92 < (hi[0]-lo[0])/H < 0.98):
-        raise ValueError("Unexpected UtKhoV4 source proportions")
+    if not (0.70 < (hi[0]-lo[0])/H < 0.74):
+        raise ValueError("Unexpected ThanLanConV1 source proportions")
     m={k:np.array(v,float).copy() for k,v in old.items()}
     def section(x,z,half=.012):
         q=V[(abs(V[:,0]-x)<half*H)&(abs(V[:,2]-(lo[2]+z*H))<.055*H)]
@@ -14,7 +14,7 @@ def corrected_landmarks(V, old):
         a,b=np.quantile(q[:,1],[.05,.95])
         return (a+b)/2
     for side,sgn in [("L",1),("R",-1)]:
-        for key,dx,z in [("shoulder",.115,.808),("elbow",.250,.792),("wrist",.382,.784)]:
+        for key,dx,z in [("shoulder",.087,.811),("elbow",.193,.795),("wrist",.292,.787)]:
             x=xc+sgn*dx*H
             m[side+"_"+key]=np.array([x,section(x,z),lo[2]+z*H])
         sh=m[side+"_shoulder"]
@@ -26,13 +26,13 @@ def audit_rest(G, tpl, height):
     pos={name:G[tpl.index[name],:3,3] for name in tpl.names}
     d=lambda a,b:float(np.linalg.norm(pos[a]-pos[b]))
     width=d("SKEL_L_UpperArm","SKEL_R_UpperArm")
-    if not (.17*height < width < .29*height):
+    if not (.13*height < width < .26*height):
         raise RuntimeError("GTA rest shoulder width still abnormal: "+str(width))
     result={"shoulder_width":width,"height":float(height)}
     for side in ("L","R"):
         p="SKEL_"+side+"_"
         lengths=[d(p+"Clavicle",p+"UpperArm"),d(p+"UpperArm",p+"Forearm"),d(p+"Forearm",p+"Hand")]
-        if not (.06*height<lengths[0]<.15*height and all(.10*height<x<.19*height for x in lengths[1:])):
+        if not (.045*height<lengths[0]<.15*height and all(.085*height<x<.19*height for x in lengths[1:])):
             raise RuntimeError("Abnormal fitted arm segment lengths: "+str(lengths))
         result[side]=lengths
     return result

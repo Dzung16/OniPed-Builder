@@ -4,8 +4,8 @@ $ProgressPreference = 'SilentlyContinue'
 # Check source
 New-Item -ItemType Directory -Force ped-output | Out-Null
 # Lossless source archive reassembly.
-$archive = Join-Path (Get-Location).Path 'ped-input/UtKhoV4_Input.zip'
-$parts = @('ped-input/UtKhoV4_Input.part01','ped-input/UtKhoV4_Input.part02')
+$archive = Join-Path (Get-Location).Path 'ped-input/ThanLanConV1_Input.zip'
+$parts = @('ped-input/ThanLanConV1_Input.part01','ped-input/ThanLanConV1_Input.part02')
 foreach ($part in $parts) { if (!(Test-Path -LiteralPath $part -PathType Leaf)) { throw "Missing input part: $part" } }
 $stream = [System.IO.File]::Create($archive)
 try {
@@ -14,11 +14,11 @@ try {
         try { $inputStream.CopyTo($stream) } finally { $inputStream.Dispose() }
     }
 } finally { $stream.Dispose() }
-if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne 'C3E806BD03C80EB88709D3D39434267301AA00380114F6DB3CCC381B0DED44A6') { throw 'Input ZIP checksum mismatch' }
+if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '4D4A158276E21CBFF50FCCF8BB7AC4C7227D91D31D3DC492F2518DDCA75FB1C9') { throw 'Input ZIP checksum mismatch' }
 Expand-Archive -LiteralPath $archive -DestinationPath ped-input -Force
-if (!(Test-Path ped-input/UtKhoV4.glb)) { throw "Input archive missing UtKhoV4.glb" }
-$sourceHash = (Get-FileHash ped-input/UtKhoV4.glb -Algorithm SHA256).Hash
-if ($sourceHash -ne '2050300C7C3AE95D0CB5E30F3E45926EF72D5D23B9AB7B0E4A55F01743578CB7') { throw 'Source GLB checksum mismatch' }
+if (!(Test-Path ped-input/ThanLanConV1.glb)) { throw "Input archive missing ThanLanConV1.glb" }
+$sourceHash = (Get-FileHash ped-input/ThanLanConV1.glb -Algorithm SHA256).Hash
+if ($sourceHash -ne '1E0A788783FE1660BC7CE096C008272C3990C429E3E6EB71BF12ED4A4D5B8AFB') { throw 'Source GLB checksum mismatch' }
 Write-Host "Input SHA256: $sourceHash"
 
 # Install pinned tools
@@ -45,7 +45,7 @@ $env:CI = "true"
 import os, sys, json, pathlib, traceback
 import bpy, addon_utils
 out = pathlib.Path("ped-output").resolve()
-src = pathlib.Path("ped-input/UtKhoV4.glb").resolve()
+src = pathlib.Path("ped-input/ThanLanConV1.glb").resolve()
 sys.path.insert(0, os.environ["PED_ADDONS"])
 try:
     print("STAGE: enable Sollumz", flush=True)
@@ -61,6 +61,16 @@ try:
     from muto_ped_rig.bl import sollumz_setup
     # Conservative matte material variant within upstream vanilla spec ranges.
     sollumz_setup.FLAT_SPEC = (0.31, 0.14, 0.41, 0.12)
+    # Muto supports a shared human skeleton and a separate female skin-transfer reference.
+    # Override the addon metadata, keeping upstream single-variation resource format.
+    sollumz_setup.ADDON_OVERRIDES = dict(sollumz_setup.ADDON_OVERRIDES,
+        ClipDictionaryName="move_f@generic", MovementClipSet="move_f@generic",
+        Pedtype="CIVFEMALE", RelationshipGroup="CIVFEMALE", PedCapsuleName="STANDARD_FEMALE",
+        ExpressionSetName="expr_set_ambient_female",
+        DefaultGestureClipSet="ANIM_GROUP_GESTURE_F_GENERIC",
+        FacialClipsetGroupName="facial_clipset_group_gen_female",
+        DefaultVisemeClipSet="ANIM_GROUP_VISEMES_F_LO",
+        Personality="FitnessFemale", PedVoiceGroup="a_f_y_business_01_r2pvg")
     from muto_ped_rig.bl.batch_worker import run
     from muto_ped_rig.bl import batch_worker
     # V4: weld coincident glTF UV-split vertices before fitting/decimation.
@@ -92,12 +102,12 @@ try:
         # transfer and GTA rest conversion, not a post-export byte patch.
         settings = bpy.context.scene.mpr
         settings.engine = "TRANSFER"
-        settings.ref_body = "mp_m"
+        settings.ref_body = "mp_f"
         settings.merge_roll = False
         settings.merge_mh = False
         settings.detail_fingers = True
         settings.hand_template = True
-        (out / "rig_settings_utkhov4.json").write_text(json.dumps({
+        (out / "rig_settings_thanlanconv1.json").write_text(json.dumps({
             "engine":settings.engine, "ref_body":settings.ref_body,
             "merge_roll":settings.merge_roll, "merge_mh":settings.merge_mh,
             "detail_fingers":settings.detail_fingers,
@@ -106,7 +116,7 @@ try:
             "game_tested":False}, indent=2), encoding="utf-8")
         meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
         if len(meshes) != 1:
-            raise RuntimeError("Expected single source mesh for UtKhoV4")
+            raise RuntimeError("Expected single source mesh for ThanLanConV1")
         obj = meshes[0]
         if not obj.data.uv_layers:
             raise RuntimeError("Missing source UV")
@@ -158,14 +168,15 @@ try:
     from muto_ped_rig.bl import ops as rig_ops
     from muto_ped_rig.core import markers as marker_map
     sys.path.insert(0, str(pathlib.Path("ped-tools").resolve()))
-    from utkhov4_rig import corrected_landmarks, audit_rest, synthetic_idle
-    from facing_audit import check_facing, check_core_frames
+    from thanlanconv1_rig import corrected_landmarks, audit_rest, synthetic_idle
+    from facing_audit import check_facing, check_core_frames, local_neck_audit, CORE_LOCK
+    from muto_ped_rig.core.fit import NO_ROTATE
     from muto_ped_rig.core.skeleton import lbs
     source_pose_cache={}
     original_fit = rig_ops.fit_skeleton
     def corrected_fit(tpl, targets, *args, **kwargs):
         meshes = [o for o in bpy.context.scene.objects if o.type=="MESH" and not o.name.startswith("MPR_")]
-        if len(meshes)!=1: raise RuntimeError("Expected one UtKhoV4 mesh at fit stage")
+        if len(meshes)!=1: raise RuntimeError("Expected one ThanLanConV1 mesh at fit stage")
         V,F,_=rig_io.meshes_to_numpy(meshes)
         before=rig_io.read_markers()
         after=corrected_landmarks(V,before)
@@ -177,6 +188,8 @@ try:
         rig_io.set_markers(after,bpy.context.scene.mpr.marker_size)
         bpy.context.view_layer.update()
         T=marker_map.expand_targets(tpl,after)
+        kwargs=dict(kwargs)
+        kwargs["no_rotate"]=set(kwargs.get("no_rotate") or NO_ROTATE)|CORE_LOCK
         fit=original_fit(tpl,T,*args,**kwargs)
         result=audit_rest(fit.G_W,tpl,float(np.ptp(V[:,2])))
         result['core_rotation_deg']=check_core_frames(fit,tpl)
@@ -197,7 +210,10 @@ try:
             tpl=rig_io.template()
             fit,dev=rig_io.current_fit(arm,tpl)
             core=check_core_frames(fit,tpl)
-            predicted=check_facing(V,lbs(V,idx,val,fit.repose_matrices()))
+            X=lbs(V,idx,val,fit.repose_matrices())
+            predicted=check_facing(V,X)
+            local=local_neck_audit(V,X,F)
+            (out/"predicted_neck_report.json").write_text(json.dumps(local,indent=2),encoding="utf-8")
             source_pose_cache["V"]=V.copy()
             (out/"predicted_facing_report.json").write_text(json.dumps({"core_rotation_deg":core,"facing":predicted},indent=2),encoding="utf-8")
         return old_write_weights(ranges,raw_names,idx,val)
@@ -211,6 +227,8 @@ try:
         V,F,ranges=rig_io.meshes_to_numpy(meshes)
         if "V" not in source_pose_cache: raise RuntimeError("Missing original-pose baseline")
         actual=check_facing(source_pose_cache["V"],V)
+        local=local_neck_audit(source_pose_cache["V"],V,F)
+        (out/"actual_neck_report.json").write_text(json.dumps(local,indent=2),encoding="utf-8")
         (out/"actual_facing_report.json").write_text(json.dumps(actual,indent=2),encoding="utf-8")
         idx,val=rig_io.read_weights(ranges,rig_io.bone_raw_names(arm,tpl))
         if np.any(np.abs(val.sum(axis=1)-1)>0.005):
@@ -219,9 +237,9 @@ try:
         if not all(any(counts.get(f"SKEL_{side}_Finger{finger}{joint}",0)>0 for joint in range(3)) for side in ("L","R") for finger in range(5)):
             raise RuntimeError("At least one digit received no skin weights")
         G=rig_io.rig_world_matrices(arm,tpl)
-        pose_report={"rest":audit_rest(G,tpl,1.80),"idle":synthetic_idle(V,F,idx,val,G,tpl),"game_tested":False}
+        pose_report={"rest":audit_rest(G,tpl,1.65),"idle":synthetic_idle(V,F,idx,val,G,tpl),"game_tested":False}
         (out/"pose_deformation_report.json").write_text(json.dumps(pose_report,indent=2),encoding="utf-8")
-        # UtKhoV4 source: diagnose shoulder/elbow/wrist geometry and actual skin influence
+        # ThanLanConV1 source: diagnose shoulder/elbow/wrist geometry and actual skin influence
         # in GTA rest pose; record values for comparison without imposing a new rest pose.
         arm_tokens = ("clavicle", "upperarm", "forearm", "hand")
         segments = {}
@@ -296,14 +314,14 @@ try:
         return arm
     sollumz_setup._export_armature = fixed_export
     print("STAGE: run model conversion", flush=True)
-    report = run(dict(src=str(src), out=str(out), ped="utkhov4", rig="mp_m", mode="ADDON", tex="YTD", height="1.80"))
+    report = run(dict(src=str(src), out=str(out), ped="thanlanconv1", rig="mp_m", mode="ADDON", tex="YTD", height="1.65"))
     if not (out / "hand_weight_report.json").is_file():
         raise RuntimeError("Hand weight audit did not run")
     if not report.get("ok"):
         raise RuntimeError("Muto batch failed: " + json.dumps(report))
-    res = out / "mpr_utkhov4"
+    res = out / "mpr_thanlanconv1"
     for ext in ("ydd", "yft", "ytd", "ymt"):
-        p = res / "stream" / ("utkhov4." + ext)
+        p = res / "stream" / ("thanlanconv1." + ext)
         if not p.is_file() or p.stat().st_size < 16:
             raise RuntimeError("Missing/invalid: " + str(p))
         with p.open("rb") as f:
@@ -312,16 +330,22 @@ try:
             raise RuntimeError("Not a Legacy RSC7 resource: " + str(p))
     if not (res / "peds.meta").is_file():
         raise RuntimeError("Missing peds.meta")
-    verified={ext:native_skeleton(res/"stream"/("utkhov4."+ext)) for ext in ("ydd","yft")}
+    import xml.etree.ElementTree as ET
+    item=ET.parse(res/"peds.meta").find("InitDatas/Item")
+    for key in ("Pedtype","RelationshipGroup","PedCapsuleName","MovementClipSet","ExpressionSetName"):
+        expected=sollumz_setup.ADDON_OVERRIDES[key]
+        if item.findtext(key)!=expected: raise RuntimeError("Female metadata mismatch: "+key)
+    (out/"female_metadata_report.json").write_text(json.dumps({key:item.findtext(key) for key in ("Name","Pedtype","RelationshipGroup","PedCapsuleName","MovementClipSet","ExpressionSetName")},indent=2),encoding="utf-8")
+    verified={ext:native_skeleton(res/"stream"/("thanlanconv1."+ext)) for ext in ("ydd","yft")}
     if verified["ydd"]!=verified["yft"]: raise RuntimeError("Native YDD/YFT skeleton mismatch")
     for side in ("L","R"):
         p="SKEL_"+side+"_"
         lengths=[float(np.linalg.norm(verified["yft"][p+k][3])) for k in ("UpperArm","Forearm","Hand")]
-        if not (.108<lengths[0]<.27 and all(.18<x<.342 for x in lengths[1:])):
+        if not (.045*1.65<lengths[0]<.15*1.65 and all(.085*1.65<x<.19*1.65 for x in lengths[1:])):
             raise RuntimeError("Native export still has abnormal arm proportions: "+str(lengths))
 
     for ext in ("ytd","ymt"):
-        blob=(res/"stream"/("utkhov4."+ext)).read_bytes()
+        blob=(res/"stream"/("thanlanconv1."+ext)).read_bytes()
         if blob[:4]==b"RSC7":
             dec=zlib.decompressobj(-15);dec.decompress(blob[16:]);dec.flush()
             if not dec.eof or dec.unused_data or dec.unconsumed_tail: raise RuntimeError("Incomplete "+ext)
@@ -368,6 +392,6 @@ if (!$py) { throw 'Bundled Python not found' }
 $packer = Join-Path $env:TEMP 'Pack2SP'
 Invoke-PedGit -GitArgs @('clone','https://github.com/enart2000/Pack2SP.git',$packer)
 Invoke-PedGit -GitArgs @('-C',$packer,'checkout','89de76d39eaf2da983b41f27ae3978c5364f2a32')
-& $py.FullName ped-tools/pack_story.py --resource ped-output/mpr_utkhov4 --output ped-output/story --packer $packer --name utkhov4 --order 43
+& $py.FullName ped-tools/pack_story.py --resource ped-output/mpr_thanlanconv1 --output ped-output/story --packer $packer --name thanlanconv1 --order 45
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if (Test-Path (Join-Path $packer 'LICENSE')) { Copy-Item (Join-Path $packer 'LICENSE') ped-output/story/Pack2SP-LICENSE.txt }
