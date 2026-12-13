@@ -1,2 +1,2 @@
-# Dix2 input
-Upload all 2 parts together. Archive SHA256 5d23a33df66e94aad555a1f9ae2a157079efce59ef8cd79d7630698f47333b1d; original GLB SHA256 fffbd8e4cc6b796309497ee014aa7c2452b239b4bd90721bf3696230265d9a0c. Source 661976 triangles. Target 120000 triangles, full 128-bone template and existing diagnostics. Joint positions estimated from inspected geometry; rig and game compatibility untested. Output Dix2.zip, identifier dix2.
+# SipHung input
+Upload both SipHung_Input.part01 and SipHung_Input.part02 together. Archive SHA256 8e33bac43c24016ef8555c963e2ed7621d69ed8a4cd72b727f6064be1042e927; original GLB SHA256 ab84c43e22c405b8b6ce3fbfdb0de7ca5e60411960f2966364e28f91d2a6bd94. Source 974122 triangles. Target 120000 triangles, full 128-bone template and existing diagnostics. Joint anchors estimated from inspected geometry; rig and game compatibility untested. Output SipHung.zip, internal identifier siphung. 
