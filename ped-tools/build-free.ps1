@@ -4,8 +4,8 @@ $ProgressPreference = 'SilentlyContinue'
 # Check source
 New-Item -ItemType Directory -Force ped-output | Out-Null
 # Lossless source archive reassembly.
-$archive = Join-Path (Get-Location).Path 'ped-input/CutBo_Input.zip'
-$parts = @('ped-input/CutBo_Input.part01','ped-input/CutBo_Input.part02')
+$archive = Join-Path (Get-Location).Path 'ped-input/Dix1_Input.zip'
+$parts = @('ped-input/Dix1_Input.part01','ped-input/Dix1_Input.part02','ped-input/Dix1_Input.part03')
 foreach ($part in $parts) { if (!(Test-Path -LiteralPath $part -PathType Leaf)) { throw "Missing input part: $part" } }
 $stream = [System.IO.File]::Create($archive)
 try {
@@ -14,11 +14,11 @@ try {
         try { $inputStream.CopyTo($stream) } finally { $inputStream.Dispose() }
     }
 } finally { $stream.Dispose() }
-if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne 'FAC8B8C97AB2EB657F7F9014C13B85A440FCDB0ABAC09F486F0FAF93BDB147F3') { throw 'Input ZIP checksum mismatch' }
+if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '6D9E91E8C9184E607D71FF886F067F6B7DEEAEA05D27979D84A61A55A45627AB') { throw 'Input ZIP checksum mismatch' }
 Expand-Archive -LiteralPath $archive -DestinationPath ped-input -Force
-if (!(Test-Path ped-input/CutBo.glb)) { throw "Input archive missing CutBo.glb" }
-$sourceHash = (Get-FileHash ped-input/CutBo.glb -Algorithm SHA256).Hash
-if ($sourceHash -ne 'AB3F21FD3B1D9D34EEF649521E3DE3016BBD0D2B7469C29C7BE626E2917374ED') { throw 'Source GLB checksum mismatch' }
+if (!(Test-Path ped-input/Dix1.glb)) { throw "Input archive missing Dix1.glb" }
+$sourceHash = (Get-FileHash ped-input/Dix1.glb -Algorithm SHA256).Hash
+if ($sourceHash -ne '6DE5E6DBD1E0C08D536FB8F173A3A90628CADA2E010DD0BF7D95765D2198C36A') { throw 'Source GLB checksum mismatch' }
 Write-Host "Input SHA256: $sourceHash"
 
 # Install pinned tools
@@ -45,7 +45,7 @@ $env:CI = "true"
 import os, sys, json, pathlib, traceback
 import bpy, addon_utils
 out = pathlib.Path("ped-output").resolve()
-src = pathlib.Path("ped-input/CutBo.glb").resolve()
+src = pathlib.Path("ped-input/Dix1.glb").resolve()
 sys.path.insert(0, os.environ["PED_ADDONS"])
 try:
     print("STAGE: enable Sollumz", flush=True)
@@ -97,7 +97,7 @@ try:
         settings.merge_mh = False
         settings.detail_fingers = True
         settings.hand_template = True
-        (out / "rig_settings_cutbo.json").write_text(json.dumps({
+        (out / "rig_settings_dix1.json").write_text(json.dumps({
             "engine":settings.engine, "ref_body":settings.ref_body,
             "merge_roll":settings.merge_roll, "merge_mh":settings.merge_mh,
             "detail_fingers":settings.detail_fingers,
@@ -106,7 +106,7 @@ try:
             "game_tested":False}, indent=2), encoding="utf-8")
         meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
         if len(meshes) != 1:
-            raise RuntimeError("Expected single source mesh for CutBo")
+            raise RuntimeError("Expected single source mesh for Dix1")
         obj = meshes[0]
         if not obj.data.uv_layers:
             raise RuntimeError("Missing source UV")
@@ -158,11 +158,11 @@ try:
     from muto_ped_rig.bl import ops as rig_ops
     from muto_ped_rig.core import markers as marker_map
     sys.path.insert(0, str(pathlib.Path("ped-tools").resolve()))
-    from cutbo_rig import corrected_landmarks, audit_rest, synthetic_idle
+    from dix1_rig import corrected_landmarks, audit_rest, synthetic_idle
     original_fit = rig_ops.fit_skeleton
     def corrected_fit(tpl, targets, *args, **kwargs):
         meshes = [o for o in bpy.context.scene.objects if o.type=="MESH" and not o.name.startswith("MPR_")]
-        if len(meshes)!=1: raise RuntimeError("Expected one CutBo mesh at fit stage")
+        if len(meshes)!=1: raise RuntimeError("Expected one Dix1 mesh at fit stage")
         V,F,_=rig_io.meshes_to_numpy(meshes)
         before=rig_io.read_markers()
         after=corrected_landmarks(V,before)
@@ -198,7 +198,7 @@ try:
         G=rig_io.rig_world_matrices(arm,tpl)
         pose_report={"rest":audit_rest(G,tpl,1.80),"idle":synthetic_idle(V,F,idx,val,G,tpl),"game_tested":False}
         (out/"pose_deformation_report.json").write_text(json.dumps(pose_report,indent=2),encoding="utf-8")
-        # CutBo source: diagnose shoulder/elbow/wrist geometry and actual skin influence
+        # Dix1 source: diagnose shoulder/elbow/wrist geometry and actual skin influence
         # in GTA rest pose; record values for comparison without imposing a new rest pose.
         arm_tokens = ("clavicle", "upperarm", "forearm", "hand")
         segments = {}
@@ -273,14 +273,14 @@ try:
         return arm
     sollumz_setup._export_armature = fixed_export
     print("STAGE: run model conversion", flush=True)
-    report = run(dict(src=str(src), out=str(out), ped="cutbo", rig="mp_m", mode="ADDON", tex="YTD", height="1.80"))
+    report = run(dict(src=str(src), out=str(out), ped="dix1", rig="mp_m", mode="ADDON", tex="YTD", height="1.80"))
     if not (out / "hand_weight_report.json").is_file():
         raise RuntimeError("Hand weight audit did not run")
     if not report.get("ok"):
         raise RuntimeError("Muto batch failed: " + json.dumps(report))
-    res = out / "mpr_cutbo"
+    res = out / "mpr_dix1"
     for ext in ("ydd", "yft", "ytd", "ymt"):
-        p = res / "stream" / ("cutbo." + ext)
+        p = res / "stream" / ("dix1." + ext)
         if not p.is_file() or p.stat().st_size < 16:
             raise RuntimeError("Missing/invalid: " + str(p))
         with p.open("rb") as f:
@@ -289,7 +289,7 @@ try:
             raise RuntimeError("Not a Legacy RSC7 resource: " + str(p))
     if not (res / "peds.meta").is_file():
         raise RuntimeError("Missing peds.meta")
-    verified={ext:native_skeleton(res/"stream"/("cutbo."+ext)) for ext in ("ydd","yft")}
+    verified={ext:native_skeleton(res/"stream"/("dix1."+ext)) for ext in ("ydd","yft")}
     if verified["ydd"]!=verified["yft"]: raise RuntimeError("Native YDD/YFT skeleton mismatch")
     for side in ("L","R"):
         p="SKEL_"+side+"_"
@@ -298,7 +298,7 @@ try:
             raise RuntimeError("Native export still has abnormal arm proportions: "+str(lengths))
 
     for ext in ("ytd","ymt"):
-        blob=(res/"stream"/("cutbo."+ext)).read_bytes()
+        blob=(res/"stream"/("dix1."+ext)).read_bytes()
         if blob[:4]==b"RSC7":
             dec=zlib.decompressobj(-15);dec.decompress(blob[16:]);dec.flush()
             if not dec.eof or dec.unused_data or dec.unconsumed_tail: raise RuntimeError("Incomplete "+ext)
@@ -345,6 +345,6 @@ if (!$py) { throw 'Bundled Python not found' }
 $packer = Join-Path $env:TEMP 'Pack2SP'
 Invoke-PedGit -GitArgs @('clone','https://github.com/enart2000/Pack2SP.git',$packer)
 Invoke-PedGit -GitArgs @('-C',$packer,'checkout','89de76d39eaf2da983b41f27ae3978c5364f2a32')
-& $py.FullName ped-tools/pack_story.py --resource ped-output/mpr_cutbo --output ped-output/story --packer $packer --name cutbo --order 35
+& $py.FullName ped-tools/pack_story.py --resource ped-output/mpr_dix1 --output ped-output/story --packer $packer --name dix1 --order 38
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if (Test-Path (Join-Path $packer 'LICENSE')) { Copy-Item (Join-Path $packer 'LICENSE') ped-output/story/Pack2SP-LICENSE.txt }
