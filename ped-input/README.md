@@ -1,3 +1,2 @@
-# CutBo input
-Upload BOTH CutBo_Input.part01 and CutBo_Input.part02 together, without renaming, to this folder. Each is 16,081,180 bytes. CI concatenates in order, verifies archive SHA256 FAC8B8C97AB2EB657F7F9014C13B85A440FCDB0ABAC09F486F0FAF93BDB147F3 and original GLB SHA256 AB3F21FD3B1D9D34EEF649521E3DE3016BBD0D2B7469C29C7BE626E2917374ED.
-Source 295606 triangles, 171455 vertices. Shoulder/elbow/wrist anchors estimated from original geometry with ratio checks. Keep original GLB, UV, texture; aim for 120000 triangles and preserve GTA bone tags and flags. Name cutbo, display spawn CutBo. Rig and game compatibility untested.
+# Dix2 input
+Upload all 2 parts together. Archive SHA256 5d23a33df66e94aad555a1f9ae2a157079efce59ef8cd79d7630698f47333b1d; original GLB SHA256 fffbd8e4cc6b796309497ee014aa7c2452b239b4bd90721bf3696230265d9a0c. Source 661976 triangles. Target 120000 triangles, full 128-bone template and existing diagnostics. Joint positions estimated from inspected geometry; rig and game compatibility untested. Output Dix2.zip, identifier dix2.
