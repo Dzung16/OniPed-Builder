@@ -1,2 +1,2 @@
-# Dix2 input
-Upload all 2 parts together. Archive SHA256 5d23a33df66e94aad555a1f9ae2a157079efce59ef8cd79d7630698f47333b1d; original GLB SHA256 fffbd8e4cc6b796309497ee014aa7c2452b239b4bd90721bf3696230265d9a0c. Source 661976 triangles. Target 120000 triangles, full 128-bone template and existing diagnostics. Joint positions estimated from inspected geometry; rig and game compatibility untested. Output Dix2.zip, identifier dix2.
+# UtKho input
+Upload both UtKho_New_Input.part01 and UtKho_New_Input.part02 together. Archive SHA256 bd2e27fd8fd0ffe5298a7079803117e97603d60d3a0be5612b03cef7a923b4d1; original GLB SHA256 593151fd36e519ba6479ce22db9e0b606dae5c69fbdcfa748fe14ba5e98a767f. Source 1086496 triangles. Target 120000 triangles, full 128-bone template and existing diagnostics. Joint anchors estimated from inspected geometry; rig and game compatibility untested. Output UtKho.zip, internal identifier utkho. This replaces the original utkho in game; do not install both.
