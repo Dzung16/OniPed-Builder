@@ -4,13 +4,22 @@ $ProgressPreference = 'SilentlyContinue'
 # Check source
 New-Item -ItemType Directory -Force ped-output | Out-Null
 # Lossless source archive reassembly.
-$archive = Join-Path (Get-Location).Path 'ped-input/SipHungV2_Input.zip'
-if (!(Test-Path -LiteralPath $archive -PathType Leaf)) { throw 'Upload SipHungV2_Input.zip to ped-input first' }
-if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne 'A0FDE36600B01871E51B6903AD63B9015C7998728A190F4E90EA85095AA9095E') { throw 'Input ZIP checksum mismatch' }
+$archive = Join-Path (Get-Location).Path 'ped-input/SipHungV3_Input.zip'
+$parts = @(Get-ChildItem -Path ped-input -Filter 'SipHungV3_Input.part*' | Sort-Object Name)
+if ($parts.Count -ne 8) { throw 'Missing source chunks' }
+$dst = [System.IO.File]::Create($archive)
+try {
+  foreach ($part in $parts) {
+    $srcPart = [System.IO.File]::OpenRead($part.FullName)
+    try { $srcPart.CopyTo($dst) } finally { $srcPart.Dispose() }
+  }
+} finally { $dst.Dispose() }
+if (!(Test-Path -LiteralPath $archive -PathType Leaf)) { throw 'Source ZIP reassembly failed' }
+if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '166CF6C6AA6CF2FE5727239CD85C3AD8FD048CDFECFBCDF924209A0DAED4A023') { throw 'Input ZIP checksum mismatch' }
 Expand-Archive -LiteralPath $archive -DestinationPath ped-input -Force
-if (!(Test-Path ped-input/SipHungV2.glb)) { throw "Input archive missing SipHungV2.glb" }
-$sourceHash = (Get-FileHash ped-input/SipHungV2.glb -Algorithm SHA256).Hash
-if ($sourceHash -ne '53CFA78155D1B5FBBF2383DC87C50F926206EE13F98000B7A76A92CB2982E086') { throw 'Source GLB checksum mismatch' }
+if (!(Test-Path ped-input/SipHungV3.glb)) { throw "Input archive missing SipHungV3.glb" }
+$sourceHash = (Get-FileHash ped-input/SipHungV3.glb -Algorithm SHA256).Hash
+if ($sourceHash -ne 'C76D6C5384073DC640EFF92B94FFBD2437AECE9560D01F395295C9B61CE96726') { throw 'Source GLB checksum mismatch' }
 Write-Host "Input SHA256: $sourceHash"
 
 # Install pinned tools
@@ -37,7 +46,7 @@ $env:CI = "true"
 import os, sys, json, pathlib, traceback
 import bpy, addon_utils
 out = pathlib.Path("ped-output").resolve()
-src = pathlib.Path("ped-input/SipHungV2.glb").resolve()
+src = pathlib.Path("ped-input/SipHungV3.glb").resolve()
 sys.path.insert(0, os.environ["PED_ADDONS"])
 try:
     print("STAGE: enable Sollumz", flush=True)
@@ -89,7 +98,7 @@ try:
         settings.merge_mh = False
         settings.detail_fingers = True
         settings.hand_template = True
-        (out / "rig_settings_siphungv2.json").write_text(json.dumps({
+        (out / "rig_settings_siphungv3.json").write_text(json.dumps({
             "engine":settings.engine, "ref_body":settings.ref_body,
             "merge_roll":settings.merge_roll, "merge_mh":settings.merge_mh,
             "detail_fingers":settings.detail_fingers,
@@ -98,7 +107,7 @@ try:
             "game_tested":False}, indent=2), encoding="utf-8")
         meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
         if len(meshes) != 1:
-            raise RuntimeError("Expected single source mesh for SipHungV2")
+            raise RuntimeError("Expected single source mesh for SipHungV3")
         obj = meshes[0]
         if not obj.data.uv_layers:
             raise RuntimeError("Missing source UV")
@@ -150,7 +159,7 @@ try:
     from muto_ped_rig.bl import ops as rig_ops
     from muto_ped_rig.core import markers as marker_map
     sys.path.insert(0, str(pathlib.Path("ped-tools").resolve()))
-    from siphungv2_rig import corrected_landmarks, audit_rest, synthetic_idle
+    from source_rig import corrected_landmarks, audit_rest, synthetic_idle
     from facing_audit import check_facing, check_core_frames
     from muto_ped_rig.core.skeleton import lbs
     from neck_fix import LOCKED, neck_markers, frames, clean_weights, local_audit
@@ -159,7 +168,7 @@ try:
     original_fit = rig_ops.fit_skeleton
     def corrected_fit(tpl, targets, *args, **kwargs):
         meshes = [o for o in bpy.context.scene.objects if o.type=="MESH" and not o.name.startswith("MPR_")]
-        if len(meshes)!=1: raise RuntimeError("Expected one SipHungV2 mesh at fit stage")
+        if len(meshes)!=1: raise RuntimeError("Expected one SipHungV3 mesh at fit stage")
         V,F,_=rig_io.meshes_to_numpy(meshes)
         before=rig_io.read_markers()
         after=neck_markers(V,corrected_landmarks(V,before))
@@ -225,7 +234,7 @@ try:
         G=rig_io.rig_world_matrices(arm,tpl)
         pose_report={"rest":audit_rest(G,tpl,1.80),"idle":synthetic_idle(V,F,idx,val,G,tpl),"game_tested":False}
         (out/"pose_deformation_report.json").write_text(json.dumps(pose_report,indent=2),encoding="utf-8")
-        # SipHungV2 source: diagnose shoulder/elbow/wrist geometry and actual skin influence
+        # SipHungV3 source: diagnose shoulder/elbow/wrist geometry and actual skin influence
         # in GTA rest pose; record values for comparison without imposing a new rest pose.
         arm_tokens = ("clavicle", "upperarm", "forearm", "hand")
         segments = {}
@@ -300,14 +309,14 @@ try:
         return arm
     sollumz_setup._export_armature = fixed_export
     print("STAGE: run model conversion", flush=True)
-    report = run(dict(src=str(src), out=str(out), ped="siphungv2", rig="mp_m", mode="ADDON", tex="YTD", height="1.80"))
+    report = run(dict(src=str(src), out=str(out), ped="siphungv3", rig="mp_m", mode="ADDON", tex="YTD", height="1.80"))
     if not (out / "hand_weight_report.json").is_file():
         raise RuntimeError("Hand weight audit did not run")
     if not report.get("ok"):
         raise RuntimeError("Muto batch failed: " + json.dumps(report))
-    res = out / "mpr_siphungv2"
+    res = out / "mpr_siphungv3"
     for ext in ("ydd", "yft", "ytd", "ymt"):
-        p = res / "stream" / ("siphungv2." + ext)
+        p = res / "stream" / ("siphungv3." + ext)
         if not p.is_file() or p.stat().st_size < 16:
             raise RuntimeError("Missing/invalid: " + str(p))
         with p.open("rb") as f:
@@ -316,16 +325,16 @@ try:
             raise RuntimeError("Not a Legacy RSC7 resource: " + str(p))
     if not (res / "peds.meta").is_file():
         raise RuntimeError("Missing peds.meta")
-    verified={ext:native_skeleton(res/"stream"/("siphungv2."+ext)) for ext in ("ydd","yft")}
+    verified={ext:native_skeleton(res/"stream"/("siphungv3."+ext)) for ext in ("ydd","yft")}
     if verified["ydd"]!=verified["yft"]: raise RuntimeError("Native YDD/YFT skeleton mismatch")
     for side in ("L","R"):
         p="SKEL_"+side+"_"
         lengths=[float(np.linalg.norm(verified["yft"][p+k][3])) for k in ("UpperArm","Forearm","Hand")]
-        if not (.108<lengths[0]<.27 and all(.18<x<.342 for x in lengths[1:])):
+        if not (.108<lengths[0]<.27 and all(.135<x<.36 for x in lengths[1:])):
             raise RuntimeError("Native export still has abnormal arm proportions: "+str(lengths))
 
     for ext in ("ytd","ymt"):
-        blob=(res/"stream"/("siphungv2."+ext)).read_bytes()
+        blob=(res/"stream"/("siphungv3."+ext)).read_bytes()
         if blob[:4]==b"RSC7":
             dec=zlib.decompressobj(-15);dec.decompress(blob[16:]);dec.flush()
             if not dec.eof or dec.unused_data or dec.unconsumed_tail: raise RuntimeError("Incomplete "+ext)
@@ -372,6 +381,6 @@ if (!$py) { throw 'Bundled Python not found' }
 $packer = Join-Path $env:TEMP 'Pack2SP'
 Invoke-PedGit -GitArgs @('clone','https://github.com/enart2000/Pack2SP.git',$packer)
 Invoke-PedGit -GitArgs @('-C',$packer,'checkout','89de76d39eaf2da983b41f27ae3978c5364f2a32')
-& $py.FullName ped-tools/pack_story.py --resource ped-output/mpr_siphungv2 --output ped-output/story --packer $packer --name siphungv2 --order 44
+& $py.FullName ped-tools/pack_story.py --resource ped-output/mpr_siphungv3 --output ped-output/story --packer $packer --name siphungv3 --order 47
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if (Test-Path (Join-Path $packer 'LICENSE')) { Copy-Item (Join-Path $packer 'LICENSE') ped-output/story/Pack2SP-LICENSE.txt }

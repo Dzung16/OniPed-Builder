@@ -1,4 +1,4 @@
-"""SipHungV2: source-specific head/neck rest correction and localized audits."""
+"""SipHungV3: source-specific head/neck rest correction and localized audits."""
 import numpy as np
 LOCKED={"SKEL_ROOT","SKEL_Pelvis","SKEL_Spine_Root","SKEL_Spine0","SKEL_Spine1",
         "SKEL_Spine2","SKEL_Spine3","SKEL_Neck_1","SKEL_Head"}
@@ -13,7 +13,7 @@ def neck_markers(V,m):
     # not the outer collar silhouette, for the central joint positions.
     result={k:np.asarray(v,float).copy() for k,v in m.items()}
     xc=float((V[:,0].min()+V[:,0].max())/2)
-    for key,level,half in (("neck",.842,.010),("head",.886,.009)):
+    for key,level,half in (("neck",.850,.010),("head",.890,.009)):
         mask=(abs(x)<.035)&(abs(z-level)<half)
         if mask.sum()<30: raise RuntimeError("Insufficient neck/head section "+key)
         q=np.quantile(V[mask,1],[.10,.90])
