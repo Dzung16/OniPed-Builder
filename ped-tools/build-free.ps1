@@ -153,7 +153,7 @@ try:
         return original_hierarchy(ped_name, meshes, *args, **kwargs)
     sollumz_setup.build_hierarchy = checked_hierarchy
 
-    # Keep source-specific proportions; no fixed human arm-length retarget.
+    # Correct V3 arm lengths in source space before fitting and skin transfer.
     import math, struct, zlib, numpy as np
     from muto_ped_rig.bl import io as rig_io
     from muto_ped_rig.bl import ops as rig_ops
@@ -162,6 +162,7 @@ try:
     from source_rig import corrected_landmarks, audit_rest, synthetic_idle
     from arm_repair import smooth_skin, settle, edges, assess
     from arm_probe import probe
+    from arm_proportions import correct, verify_rest
     from facing_audit import check_facing, check_core_frames
     from muto_ped_rig.core.skeleton import lbs
     from neck_fix import LOCKED, neck_markers, frames, clean_weights, local_audit
@@ -171,7 +172,7 @@ try:
     def corrected_fit(tpl, targets, *args, **kwargs):
         meshes = [o for o in bpy.context.scene.objects if o.type=="MESH" and not o.name.startswith("MPR_")]
         if len(meshes)!=1: raise RuntimeError("Expected one SipHungV3 mesh at fit stage")
-        V,F,_=rig_io.meshes_to_numpy(meshes)
+        V,F,ranges=rig_io.meshes_to_numpy(meshes)
         before=rig_io.read_markers()
         after=neck_markers(V,corrected_landmarks(V,before))
         # Keep mesh-derived finger landmarks and regenerate hand registration
@@ -179,6 +180,8 @@ try:
         if any(np.linalg.norm(after[s+"_wrist"]-before[s+"_wrist"])>.035 for s in ("L","R")):
             from muto_ped_rig.core import autodetect
             after.update(autodetect.palm_markers(V,after,tpl,F,hand_reg=bpy.context.scene.mpr.hand_template))
+        V,after,proportion_report=correct(V,after,tpl)
+        rig_io.set_world_verts(ranges,V)
         rig_io.set_markers(after,bpy.context.scene.mpr.marker_size)
         bpy.context.view_layer.update()
         T=marker_map.expand_targets(tpl,after)
@@ -186,6 +189,8 @@ try:
         kwargs['no_rotate']=set(kwargs.get('no_rotate') or NO_ROTATE)|LOCKED
         fit=original_fit(tpl,T,*args,**kwargs)
         result=audit_rest(fit.G_W,tpl,float(np.ptp(V[:,2])))
+        verify_rest(fit.G_W,tpl,proportion_report)
+        (out/"arm_proportions_report.json").write_text(json.dumps(proportion_report,indent=2),encoding="utf-8")
         result['core_rotation_deg']=check_core_frames(fit,tpl)
         result['locked_core_frames']=frames(fit,tpl)
         (out/"marker_correction_report.json").write_text(json.dumps({
