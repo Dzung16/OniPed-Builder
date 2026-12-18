@@ -160,6 +160,8 @@ try:
     from muto_ped_rig.core import markers as marker_map
     sys.path.insert(0, str(pathlib.Path("ped-tools").resolve()))
     from source_rig import corrected_landmarks, audit_rest, synthetic_idle
+    from arm_repair import smooth_skin, settle, edges, assess
+    from arm_probe import probe
     from facing_audit import check_facing, check_core_frames
     from muto_ped_rig.core.skeleton import lbs
     from neck_fix import LOCKED, neck_markers, frames, clean_weights, local_audit
@@ -205,6 +207,10 @@ try:
             core=check_core_frames(fit,tpl)
             locked=frames(fit,tpl)
             idx,val,weight_report=clean_weights(V,idx,val,tpl)
+            M=fit.repose_matrices()
+            baseline=lbs(V,idx,val,M)
+            idx,val=smooth_skin(V,F,idx,val,fit.P_W,tpl,4)
+            source_pose_cache["arm_repair"]=(V.copy(),F.copy(),fit.P_W.copy(),baseline)
             X=lbs(V,idx,val,fit.repose_matrices())
             predicted=check_facing(V,X)
             local=local_audit(V,X,F)
@@ -213,6 +219,20 @@ try:
             (out/"predicted_facing_report.json").write_text(json.dumps({"core_rotation_deg":core,"facing":predicted},indent=2),encoding="utf-8")
         return old_write_weights(ranges,raw_names,idx,val)
     rig_io.write_weights=audited_write_weights
+    original_lbs=rig_ops.lbs
+    def repair_repose(V,idx,val,M):
+        X=original_lbs(V,idx,val,M)
+        if "arm_repair" not in source_pose_cache:
+            raise RuntimeError("Missing committed arm repair inputs")
+        src,F,P,before=source_pose_cache["arm_repair"]
+        if src.shape!=V.shape or not np.allclose(src,V,rtol=0,atol=1e-6):
+            raise RuntimeError("Arm repair source no longer matches post-skin mesh")
+        E=edges(F)
+        X=settle(src,X,E,P,rig_io.template())
+        ar=assess(src,before,X,E,P,rig_io.template())
+        (out/"arm_rest_repair.json").write_text(json.dumps(ar,indent=2),encoding="utf-8")
+        return X
+    rig_ops.lbs=repair_repose
     old_hierarchy = sollumz_setup.build_hierarchy
     def audit_hands(ped_name, meshes, *args, **kwargs):
         arm = bpy.data.objects.get(rig_io.RIG_NAME)
@@ -233,6 +253,12 @@ try:
             raise RuntimeError("At least one digit received no skin weights")
         G=rig_io.rig_world_matrices(arm,tpl)
         pose_report={"rest":audit_rest(G,tpl,1.80),"idle":synthetic_idle(V,F,idx,val,G,tpl),"game_tested":False}
+        arm_motion=probe(V,F,idx,val,G,tpl)
+        outliers=sum(d.get("over3",0)+d.get("under033",0) for d in arm_motion.values())
+        if outliers>40: raise RuntimeError("Arm motion lost local stretch/compression improvement")
+        if any(d.get("opposite_gt_0.02",0)>0 for d in arm_motion.values()):
+            raise RuntimeError("Arm received opposite-side bone weights")
+        (out/"arm_motion_repair.json").write_text(json.dumps({"motion":arm_motion,"outliers":outliers,"synthetic_only":True},indent=2),encoding="utf-8")
         (out/"pose_deformation_report.json").write_text(json.dumps(pose_report,indent=2),encoding="utf-8")
         # SipHungV4 source: diagnose shoulder/elbow/wrist geometry and actual skin influence
         # in GTA rest pose; record values for comparison without imposing a new rest pose.
